@@ -15,7 +15,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.UUID;
 
-import com.system.reportjob.presentation.controller.CompanyPgpKeyConfigController;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -29,6 +28,7 @@ import com.system.reportjob.domain.exception.PgpKeyConfigAlreadyExistsException;
 import com.system.reportjob.domain.exception.PgpKeyConfigNotFoundException;
 import com.system.reportjob.domain.model.CompanyPgpKeyConfig;
 import com.system.reportjob.infrastructure.common.GlobalExceptionHandler;
+import com.system.reportjob.presentation.controller.CompanyPgpKeyConfigController;
 import com.system.reportjob.usecase.ports.in.CompanyPgpKeyConfigUseCase;
 
 @WebMvcTest(CompanyPgpKeyConfigController.class)

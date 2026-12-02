@@ -7,7 +7,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 
-import com.system.reportjob.presentation.controller.TaskHistoryController;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -18,6 +17,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.infrastructure.common.GlobalExceptionHandler;
+import com.system.reportjob.presentation.controller.TaskHistoryController;
 import com.system.reportjob.usecase.ports.in.TaskHistoryQueryUseCase;
 
 @WebMvcTest(TaskHistoryController.class)
