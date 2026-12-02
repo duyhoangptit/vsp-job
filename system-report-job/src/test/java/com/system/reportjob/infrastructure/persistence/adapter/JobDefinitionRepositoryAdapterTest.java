@@ -17,12 +17,14 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import com.system.reportjob.domain.model.JobDefinition;
+import com.system.reportjob.infrastructure.persistence.JpaAuditingConfig;
+import com.system.reportjob.infrastructure.time.ClockConfig;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @Testcontainers
-@Import(JobDefinitionRepositoryAdapter.class)
+@Import({JobDefinitionRepositoryAdapter.class, JpaAuditingConfig.class, ClockConfig.class})
 class JobDefinitionRepositoryAdapterTest {
 
     @Container

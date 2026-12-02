@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -48,7 +49,8 @@ class PayrollJobActionTest {
                 objectMapper,
                 decryptCompanyFileUseCase,
                 new TaskExecutorAdapter(Executors.newVirtualThreadPerTaskExecutor()),
-                Duration.ofSeconds(30));
+                Duration.ofSeconds(30),
+                Clock.systemDefaultZone());
     }
 
     @Test

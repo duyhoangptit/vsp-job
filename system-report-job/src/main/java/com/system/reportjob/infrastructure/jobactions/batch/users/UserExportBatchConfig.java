@@ -1,7 +1,7 @@
 package com.system.reportjob.infrastructure.jobactions.batch.users;
 
 import java.sql.Timestamp;
-import java.time.Instant;
+import java.time.Clock;
 import java.util.Map;
 import java.util.UUID;
 import javax.sql.DataSource;
@@ -52,7 +52,7 @@ public class UserExportBatchConfig {
     }
 
     @Bean
-    public ItemProcessor<UserRecord, UserExportRecord> userExportProcessor() {
+    public ItemProcessor<UserRecord, UserExportRecord> userExportProcessor(Clock clock) {
         return user -> new UserExportRecord(
                 UUID.randomUUID(),
                 user.id(),
@@ -65,7 +65,7 @@ public class UserExportBatchConfig {
                 user.dob(),
                 user.description(),
                 user.status(),
-                Instant.now());
+                clock.instant());
     }
 
     @Bean

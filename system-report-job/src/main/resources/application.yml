@@ -26,6 +26,12 @@ spring:
         globally_quoted_identifiers: true
   flyway:
     enabled: true
+  data:
+    redis:   # only used to follow the VSP system clock (vsp.clock.follow-enabled); connects lazily
+      host: ${APP_REDIS_HOST:localhost}
+      port: ${APP_REDIS_PORT:6379}
+      timeout: 1s
+      connect-timeout: 1s
   batch:
     job:
       enabled: false
@@ -86,6 +92,18 @@ management:
     web:
       exposure:
         include: health,info,prometheus
+  health:
+    redis:
+      enabled: false   # Redis is optional here (system clock only): an outage must not make the service unhealthy
   endpoint:
     health:
       show-details: when-authorized
+
+vsp:
+  clock:
+    # Follow the VSP system clock owned by vsp-catalog-service (time travel for tests): business "now" of job actions
+    # (e.g. payroll date). Quartz triggers still fire on real time. NEVER true in production (startup refused).
+    follow-enabled: ${VSP_CLOCK_FOLLOW_ENABLED:false}
+    redis-key: vsp:clock:override
+    topic: vsp:clock
+    resync-interval: 60s

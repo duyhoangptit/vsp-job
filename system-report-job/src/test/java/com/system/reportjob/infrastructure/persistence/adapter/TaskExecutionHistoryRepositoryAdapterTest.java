@@ -21,16 +21,18 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.domain.model.TaskExecutionRecord;
 import com.system.reportjob.domain.model.TriggerType;
+import com.system.reportjob.infrastructure.persistence.JpaAuditingConfig;
 import com.system.reportjob.infrastructure.persistence.entity.JobDefinitionEntity;
 import com.system.reportjob.infrastructure.persistence.entity.TaskEntity;
 import com.system.reportjob.infrastructure.persistence.repository.JobDefinitionJpaRepository;
 import com.system.reportjob.infrastructure.persistence.repository.TaskJpaRepository;
+import com.system.reportjob.infrastructure.time.ClockConfig;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @Testcontainers
-@Import(TaskExecutionHistoryRepositoryAdapter.class)
+@Import({TaskExecutionHistoryRepositoryAdapter.class, JpaAuditingConfig.class, ClockConfig.class})
 class TaskExecutionHistoryRepositoryAdapterTest {
 
     @Container

@@ -17,14 +17,21 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import com.system.reportjob.domain.model.CompanyPgpKeyConfig;
+import com.system.reportjob.infrastructure.persistence.JpaAuditingConfig;
 import com.system.reportjob.infrastructure.persistence.repository.CompanyPgpKeyConfigJpaRepository;
 import com.system.reportjob.infrastructure.security.pgp.PgpKeyMaterialCipher;
+import com.system.reportjob.infrastructure.time.ClockConfig;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @Testcontainers
-@Import({CompanyPgpKeyConfigRepositoryAdapter.class, PgpKeyMaterialCipher.class})
+@Import({
+    CompanyPgpKeyConfigRepositoryAdapter.class,
+    PgpKeyMaterialCipher.class,
+    JpaAuditingConfig.class,
+    ClockConfig.class
+})
 class CompanyPgpKeyConfigRepositoryAdapterTest {
 
     @Container

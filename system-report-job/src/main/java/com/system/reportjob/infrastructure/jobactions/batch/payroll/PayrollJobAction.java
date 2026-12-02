@@ -2,9 +2,11 @@ package com.system.reportjob.infrastructure.jobactions.batch.payroll;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -48,6 +50,7 @@ public class PayrollJobAction implements JobAction {
     private final DecryptCompanyFileUseCase decryptCompanyFileUseCase;
     private final AsyncTaskExecutor jobActionTaskExecutor;
     private final Duration executionTimeout;
+    private final Clock clock;
 
     public PayrollJobAction(
             JobOperator jobOperator,
@@ -56,7 +59,8 @@ public class PayrollJobAction implements JobAction {
             ObjectMapper objectMapper,
             DecryptCompanyFileUseCase decryptCompanyFileUseCase,
             @Qualifier("jobActionTaskExecutor") AsyncTaskExecutor jobActionTaskExecutor,
-            @Value("${app.batch.payroll.execution-timeout:15m}") Duration executionTimeout) {
+            @Value("${app.batch.payroll.execution-timeout:15m}") Duration executionTimeout,
+            Clock clock) {
         this.jobOperator = jobOperator;
         this.fptPayrollJob = fptPayrollJob;
         this.holidayQueryUseCase = holidayQueryUseCase;
@@ -64,6 +68,7 @@ public class PayrollJobAction implements JobAction {
         this.decryptCompanyFileUseCase = decryptCompanyFileUseCase;
         this.jobActionTaskExecutor = jobActionTaskExecutor;
         this.executionTimeout = executionTimeout;
+        this.clock = clock;
     }
 
     @Override
@@ -83,7 +88,8 @@ public class PayrollJobAction implements JobAction {
         String branchId = expression.branchId() != null ? expression.branchId() : "ALL";
         int payDayOfMonth = expression.payDayOfMonth() != null ? expression.payDayOfMonth() : DEFAULT_PAY_DAY_OF_MONTH;
 
-        LocalDate today = LocalDate.now();
+        // business date in the JVM zone (as before), following the VSP system clock when it is overridden
+        LocalDate today = LocalDate.ofInstant(clock.instant(), ZoneId.systemDefault());
         LocalDate targetPayDate = resolveTargetPayDate(today, countryCode, branchId, payDayOfMonth);
         if (!today.equals(targetPayDate)) {
             log.info(

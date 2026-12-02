@@ -16,6 +16,9 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import com.system.reportjob.infrastructure.persistence.JpaAuditingConfig;
+import com.system.reportjob.infrastructure.time.ClockConfig;
+
 /**
  * Exercises {@link HolidayRepositoryAdapter} against the real V9__create_holidays.sql schema and
  * seed data (Flyway runs automatically against the Testcontainers Postgres) — in particular the
@@ -25,7 +28,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @ActiveProfiles("test")
 @Testcontainers
-@Import(HolidayRepositoryAdapter.class)
+@Import({HolidayRepositoryAdapter.class, JpaAuditingConfig.class, ClockConfig.class})
 class HolidayRepositoryAdapterTest {
 
     @Container
