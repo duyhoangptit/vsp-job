@@ -1,16 +1,25 @@
 package com.system.reportjob.infrastructure.scheduler.listeners;
 
-import java.time.Instant;
+import java.time.Clock;
 import java.util.UUID;
 
+import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
 import org.quartz.JobExecutionException;
 import org.quartz.JobListener;
+import org.quartz.SchedulerException;
 import org.slf4j.MDC;
 import org.springframework.stereotype.Component;
 
+import com.system.reportjob.domain.model.ExecutionStatus;
+import com.system.reportjob.domain.model.JobResult;
 import com.system.reportjob.domain.model.TaskExecutionRecord;
+import com.system.reportjob.domain.model.TriggerSource;
+import com.system.reportjob.infrastructure.scheduler.JobDataKeys;
+import com.system.reportjob.shared.common.ErrorDetails;
 import com.system.reportjob.usecase.ports.out.TaskExecutionHistoryRepositoryPort;
+
+import lombok.extern.slf4j.Slf4j;
 
 /**
  * Wraps every Quartz job firing — the single place a {@code requestId} is minted and put in MDC
@@ -18,17 +27,25 @@ import com.system.reportjob.usecase.ports.out.TaskExecutionHistoryRepositoryPort
  * virtual-thread {@code jobActionTaskExecutor}, see {@code MdcTaskDecorator}) can be traced
  * through one log correlation ID. Cleared unconditionally afterwards since Quartz worker threads
  * are pooled and reused for the next job firing.
+ *
+ * <p>Also records the run lifecycle: a {@code RUNNING} history row when the job starts, completed
+ * as {@code SUCCEEDED}/{@code SKIPPED}/{@code FAILED} when it finishes. History failures are only
+ * logged — they must never fail or block the job itself.
  */
+@Slf4j
 @Component
 public class QuartzJobListener implements JobListener {
 
-    private static final String START_TIME_KEY = "startTime";
+    static final String HISTORY_ID_KEY = "historyId";
+    static final int ERROR_DETAIL_MAX_BYTES = 16 * 1024;
     private static final String REQUEST_ID_MDC_KEY = "requestId";
 
     private final TaskExecutionHistoryRepositoryPort historyRepositoryPort;
+    private final Clock clock;
 
-    public QuartzJobListener(TaskExecutionHistoryRepositoryPort historyRepositoryPort) {
+    public QuartzJobListener(TaskExecutionHistoryRepositoryPort historyRepositoryPort, Clock clock) {
         this.historyRepositoryPort = historyRepositoryPort;
+        this.clock = clock;
     }
 
     @Override
@@ -38,8 +55,34 @@ public class QuartzJobListener implements JobListener {
 
     @Override
     public void jobToBeExecuted(JobExecutionContext context) {
-        context.put(START_TIME_KEY, Instant.now());
-        MDC.put(REQUEST_ID_MDC_KEY, UUID.randomUUID().toString());
+        String requestId = UUID.randomUUID().toString();
+        MDC.put(REQUEST_ID_MDC_KEY, requestId);
+        try {
+            JobDataMap jobData = context.getMergedJobDataMap();
+            JobDataMap triggerData = context.getTrigger().getJobDataMap();
+            UUID id = UUID.randomUUID();
+            historyRepositoryPort.save(new TaskExecutionRecord(
+                    id,
+                    UUID.fromString(jobData.getString("taskId")),
+                    jobData.getString("taskName"),
+                    clock.instant(),
+                    null,
+                    ExecutionStatus.RUNNING,
+                    triggerSource(triggerData),
+                    triggeredBy(triggerData),
+                    requestId,
+                    instanceId(context),
+                    null,
+                    null,
+                    null,
+                    null));
+            context.put(HISTORY_ID_KEY, id);
+        } catch (RuntimeException e) {
+            log.error(
+                    "Không ghi được dòng RUNNING cho job {}",
+                    context.getJobDetail().getKey(),
+                    e);
+        }
     }
 
     @Override
@@ -51,19 +94,59 @@ public class QuartzJobListener implements JobListener {
     @Override
     public void jobWasExecuted(JobExecutionContext context, JobExecutionException jobException) {
         try {
-            Instant startTime = (Instant) context.get(START_TIME_KEY);
-            UUID taskId = UUID.fromString(context.getMergedJobDataMap().getString("taskId"));
-            String taskName = context.getMergedJobDataMap().getString("taskName");
-
-            historyRepositoryPort.save(new TaskExecutionRecord(
-                    UUID.randomUUID(),
-                    taskId,
-                    taskName,
-                    startTime,
-                    Instant.now(),
-                    jobException == null ? null : jobException.getMessage()));
+            UUID id = (UUID) context.get(HISTORY_ID_KEY);
+            if (id == null) {
+                log.warn(
+                        "Không có dòng RUNNING để hoàn tất lịch sử job {} (lỗi ghi đã log lúc bắt đầu)",
+                        context.getJobDetail().getKey());
+                return;
+            }
+            if (jobException == null) {
+                JobResult result = context.getResult() instanceof JobResult r ? r : null;
+                boolean skipped = result != null && result.outcome() == JobResult.Outcome.SKIPPED;
+                historyRepositoryPort.finish(
+                        id,
+                        skipped ? ExecutionStatus.SKIPPED : ExecutionStatus.SUCCEEDED,
+                        clock.instant(),
+                        result == null ? null : result.message(),
+                        result == null ? null : result.summary(),
+                        null,
+                        null);
+            } else {
+                historyRepositoryPort.finish(
+                        id,
+                        ExecutionStatus.FAILED,
+                        clock.instant(),
+                        jobException.getMessage(),
+                        null,
+                        ErrorDetails.rootCause(jobException).getClass().getName(),
+                        ErrorDetails.stackTrace(jobException, ERROR_DETAIL_MAX_BYTES));
+            }
+        } catch (RuntimeException e) {
+            log.error(
+                    "Không hoàn tất được lịch sử chạy job {}",
+                    context.getJobDetail().getKey(),
+                    e);
         } finally {
             MDC.remove(REQUEST_ID_MDC_KEY);
+        }
+    }
+
+    private static TriggerSource triggerSource(JobDataMap triggerData) {
+        String value = triggerData.getString(JobDataKeys.TRIGGER_SOURCE);
+        return value == null ? TriggerSource.SCHEDULED : TriggerSource.valueOf(value);
+    }
+
+    private static UUID triggeredBy(JobDataMap triggerData) {
+        String value = triggerData.getString(JobDataKeys.TRIGGERED_BY);
+        return value == null ? null : UUID.fromString(value);
+    }
+
+    private static String instanceId(JobExecutionContext context) {
+        try {
+            return context.getScheduler().getSchedulerInstanceId();
+        } catch (SchedulerException e) {
+            throw new IllegalStateException("Không lấy được instance id của scheduler", e);
         }
     }
 }

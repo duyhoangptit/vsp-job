@@ -4,6 +4,7 @@ import java.util.Set;
 import java.util.UUID;
 
 import org.quartz.JobBuilder;
+import org.quartz.JobDataMap;
 import org.quartz.JobDetail;
 import org.quartz.JobKey;
 import org.quartz.Scheduler;
@@ -13,6 +14,7 @@ import org.springframework.stereotype.Component;
 
 import com.system.reportjob.domain.exception.TaskNotScheduledException;
 import com.system.reportjob.domain.model.ScheduledTask;
+import com.system.reportjob.domain.model.TriggerSource;
 import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.usecase.ports.out.SchedulerGatewayPort;
 
@@ -71,13 +73,19 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     }
 
     @Override
-    public void triggerNow(UUID taskId) {
+    public void triggerNow(UUID taskId, UUID actorId) {
         JobKey jobKey = QuartzIdentifiers.jobKey(taskId);
+        // Dữ liệu gắn vào trigger một lần (không vào JobDetail) để chỉ lần chạy này mang nguồn MANUAL
+        JobDataMap triggerData = new JobDataMap();
+        triggerData.put(JobDataKeys.TRIGGER_SOURCE, TriggerSource.MANUAL.name());
+        if (actorId != null) {
+            triggerData.put(JobDataKeys.TRIGGERED_BY, actorId.toString());
+        }
         try {
             if (!scheduler.checkExists(jobKey)) {
                 throw new TaskNotScheduledException(taskId);
             }
-            scheduler.triggerJob(jobKey);
+            scheduler.triggerJob(jobKey, triggerData);
         } catch (SchedulerException e) {
             throw new IllegalStateException("Không thể trigger ngay task " + taskId, e);
         }

@@ -5,6 +5,7 @@ import java.util.UUID;
 import jakarta.validation.Valid;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,6 +22,7 @@ import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerType;
 import com.system.reportjob.infrastructure.common.ApiResponse;
 import com.system.reportjob.infrastructure.common.PageResponse;
+import com.system.reportjob.infrastructure.security.CurrentActor;
 import com.system.reportjob.presentation.dto.request.CreateTaskRequest;
 import com.system.reportjob.presentation.dto.response.TaskDetailResponse;
 import com.system.reportjob.presentation.dto.response.TaskResponse;
@@ -62,8 +64,8 @@ public class TaskController {
     }
 
     @PostMapping("/trigger-now/{id}")
-    public ApiResponse<Void> triggerNow(@PathVariable UUID id) {
-        taskManagementUseCase.triggerNow(id);
+    public ApiResponse<Void> triggerNow(@PathVariable UUID id, Authentication authentication) {
+        taskManagementUseCase.triggerNow(id, CurrentActor.id(authentication));
         return ApiResponse.ok();
     }
 

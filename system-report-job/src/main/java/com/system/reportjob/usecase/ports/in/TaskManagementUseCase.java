@@ -19,9 +19,10 @@ public interface TaskManagementUseCase {
 
     /**
      * Kích hoạt job của task này chạy ngay lập tức (một lần), không cần đợi lịch cron/interval —
-     * hữu ích để test. Task phải đã được {@link #start} trước đó.
+     * hữu ích để test. Task phải đã được {@link #start} trước đó. {@code actorId} là người bấm, ghi vào
+     * lịch sử lần chạy.
      */
-    void triggerNow(UUID taskId);
+    void triggerNow(UUID taskId, UUID actorId);
 
     void delete(UUID taskId);
 

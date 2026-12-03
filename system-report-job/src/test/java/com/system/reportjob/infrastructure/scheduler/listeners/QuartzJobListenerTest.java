@@ -6,16 +6,21 @@ import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.when;
 
+import java.net.ConnectException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.quartz.Scheduler;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.scheduling.quartz.SchedulerFactoryBean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -24,12 +29,15 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import com.system.reportjob.domain.model.ExecutionStatus;
 import com.system.reportjob.domain.model.JobDefinition;
 import com.system.reportjob.domain.model.JobResult;
 import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TaskExecutionRecord;
 import com.system.reportjob.domain.model.TriggerDefinition;
+import com.system.reportjob.domain.model.TriggerSource;
+import com.system.reportjob.infrastructure.scheduler.AbandonedRunSweeper;
 import com.system.reportjob.infrastructure.scheduler.QuartzSchedulerGatewayAdapter;
 import com.system.reportjob.usecase.ports.in.ExecuteScheduledJobUseCase;
 import com.system.reportjob.usecase.ports.out.JobDefinitionRepositoryPort;
@@ -62,6 +70,15 @@ class QuartzJobListenerTest {
 
     @Autowired
     TaskRepositoryPort taskRepositoryPort;
+
+    @Autowired
+    Scheduler scheduler;
+
+    @Autowired
+    SchedulerFactoryBean schedulerFactoryBean;
+
+    @Autowired
+    AbandonedRunSweeper abandonedRunSweeper;
 
     @MockitoBean
     ExecuteScheduledJobUseCase executeScheduledJobUseCase;
@@ -153,5 +170,111 @@ class QuartzJobListenerTest {
             assertThat(requestIdB.get()).isNotNull();
         });
         assertThat(requestIdA.get()).isNotEqualTo(requestIdB.get());
+    }
+
+    private TaskExecutionRecord onlyRecordOf(ScheduledTask task) {
+        PageResult<TaskExecutionRecord> result = historyRepositoryPort.search(task.name(), PageRequest.of(0, 10));
+        assertThat(result.content()).hasSize(1);
+        return result.content().get(0);
+    }
+
+    @Test
+    void scheduledRunRecordsRunningThenSucceededWithSummary() throws Exception {
+        ScheduledTask task = sample("listener-lifecycle");
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        doAnswer(invocation -> {
+                    started.countDown();
+                    release.await(10, TimeUnit.SECONDS);
+                    return JobResult.succeeded(Map.of("statusCode", 200));
+                })
+                .when(executeScheduledJobUseCase)
+                .execute(task.id());
+
+        adapter.scheduleTask(task);
+        assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+
+        TaskExecutionRecord running = onlyRecordOf(task);
+        assertThat(running.status()).isEqualTo(ExecutionStatus.RUNNING);
+        assertThat(running.endTime()).isNull();
+        assertThat(running.triggerSource()).isEqualTo(TriggerSource.SCHEDULED);
+        assertThat(running.triggeredBy()).isNull();
+        assertThat(running.requestId()).isNotNull();
+        assertThat(running.instanceId()).isEqualTo(scheduler.getSchedulerInstanceId());
+        assertThat(running.taskId()).isEqualTo(task.id());
+
+        release.countDown();
+
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            TaskExecutionRecord finished = onlyRecordOf(task);
+            assertThat(finished.id()).isEqualTo(running.id());
+            assertThat(finished.status()).isEqualTo(ExecutionStatus.SUCCEEDED);
+            assertThat(finished.endTime()).isNotNull();
+            assertThat(finished.resultSummary()).containsEntry("statusCode", 200);
+            assertThat(finished.errorType()).isNull();
+            assertThat(finished.requestId()).isEqualTo(running.requestId());
+        });
+    }
+
+    @Test
+    void manualRunRecordsSourceAndActor() {
+        ScheduledTask task = sample("listener-manual");
+        UUID actorId = UUID.randomUUID();
+        when(executeScheduledJobUseCase.execute(task.id())).thenReturn(JobResult.succeeded(Map.of()));
+        adapter.scheduleTask(task);
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(onlyRecordOf(task).status()).isEqualTo(ExecutionStatus.SUCCEEDED));
+
+        adapter.triggerNow(task.id(), actorId);
+
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            PageResult<TaskExecutionRecord> result = historyRepositoryPort.search(task.name(), PageRequest.of(0, 10));
+            assertThat(result.content()).anySatisfy(r -> {
+                assertThat(r.triggerSource()).isEqualTo(TriggerSource.MANUAL);
+                assertThat(r.triggeredBy()).isEqualTo(actorId);
+                assertThat(r.status()).isEqualTo(ExecutionStatus.SUCCEEDED);
+            });
+        });
+    }
+
+    @Test
+    void failedRunRecordsErrorTypeAndDetail() {
+        ScheduledTask task = sample("listener-failed-detail");
+        doThrow(new IllegalStateException("gọi API thất bại", new ConnectException("Connection refused")))
+                .when(executeScheduledJobUseCase)
+                .execute(task.id());
+
+        adapter.scheduleTask(task);
+
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            TaskExecutionRecord record = onlyRecordOf(task);
+            assertThat(record.status()).isEqualTo(ExecutionStatus.FAILED);
+            assertThat(record.endTime()).isNotNull();
+            assertThat(record.errorType()).isEqualTo("java.net.ConnectException");
+            assertThat(record.errorDetail()).contains("ConnectException");
+            assertThat(record.message()).contains("gọi API thất bại");
+        });
+    }
+
+    @Test
+    void skippedResultRecordsSkipped() {
+        ScheduledTask task = sample("listener-skipped");
+        when(executeScheduledJobUseCase.execute(task.id())).thenReturn(JobResult.skipped("Không có file mới"));
+
+        adapter.scheduleTask(task);
+
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            TaskExecutionRecord record = onlyRecordOf(task);
+            assertThat(record.status()).isEqualTo(ExecutionStatus.SKIPPED);
+            assertThat(record.message()).isEqualTo("Không có file mới");
+            assertThat(record.endTime()).isNotNull();
+        });
+    }
+
+    @Test
+    void startupSweepRunsBeforeTheSchedulerStarts() {
+        // Quét dòng RUNNING của instance này phải xong trước khi Quartz bắt đầu bắn trigger, nếu không
+        // một lần chạy vừa được bắn lúc khởi động (misfire/recovery) có thể bị đánh dấu ABANDONED nhầm.
+        assertThat(abandonedRunSweeper.getPhase()).isLessThan(schedulerFactoryBean.getPhase());
     }
 }

@@ -1,6 +1,7 @@
 package com.system.reportjob.infrastructure.web.controller;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -21,6 +22,7 @@ import com.system.reportjob.domain.exception.TaskNotFoundException;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.infrastructure.common.GlobalExceptionHandler;
+import com.system.reportjob.infrastructure.security.CurrentActor;
 import com.system.reportjob.infrastructure.security.SecurityConfig;
 import com.system.reportjob.presentation.controller.TaskController;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
@@ -120,5 +122,17 @@ class TaskControllerTest {
                                         .formatted(UUID.randomUUID())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("NOPE")));
+    }
+
+    @Test
+    void triggerNowPassesCurrentActor() throws Exception {
+        UUID taskId = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/tasks/trigger-now/{id}", taskId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        // addFilters=false: không có Authentication -> actor là UUID toàn số 0
+        verify(taskManagementUseCase).triggerNow(taskId, CurrentActor.SYSTEM);
     }
 }

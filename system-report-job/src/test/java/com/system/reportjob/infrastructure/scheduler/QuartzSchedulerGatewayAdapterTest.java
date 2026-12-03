@@ -6,8 +6,14 @@ import static org.mockito.Mockito.verify;
 
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
+import org.quartz.JobDataMap;
+import org.quartz.JobExecutionContext;
+import org.quartz.Scheduler;
+import org.quartz.impl.matchers.KeyMatcher;
+import org.quartz.listeners.JobListenerSupport;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -40,6 +46,9 @@ class QuartzSchedulerGatewayAdapterTest {
 
     @Autowired
     QuartzSchedulerGatewayAdapter adapter;
+
+    @Autowired
+    Scheduler scheduler;
 
     @MockitoBean
     ExecuteScheduledJobUseCase executeScheduledJobUseCase;
@@ -102,5 +111,45 @@ class QuartzSchedulerGatewayAdapterTest {
         adapter.unscheduleTask(task.id());
 
         assertThat(adapter.getTriggerState(task.id())).isEqualTo(TriggerState.NONE);
+    }
+
+    @Test
+    void triggerNowPutsManualSourceAndActor() throws Exception {
+        ScheduledTask task = sampleRepeating();
+        UUID actorId = UUID.randomUUID();
+        AtomicReference<JobDataMap> manualTriggerData = new AtomicReference<>();
+        String listenerName = "capture-" + task.id();
+        scheduler
+                .getListenerManager()
+                .addJobListener(
+                        new JobListenerSupport() {
+                            @Override
+                            public String getName() {
+                                return listenerName;
+                            }
+
+                            @Override
+                            public void jobToBeExecuted(JobExecutionContext context) {
+                                JobDataMap data = context.getTrigger().getJobDataMap();
+                                if (data.containsKey(JobDataKeys.TRIGGER_SOURCE)) {
+                                    manualTriggerData.set(data);
+                                }
+                            }
+                        },
+                        KeyMatcher.keyEquals(QuartzIdentifiers.jobKey(task.id())));
+        try {
+            adapter.scheduleTask(task);
+
+            adapter.triggerNow(task.id(), actorId);
+
+            await().atMost(Duration.ofSeconds(5))
+                    .untilAsserted(() -> assertThat(manualTriggerData.get()).isNotNull());
+            assertThat(manualTriggerData.get().getString(JobDataKeys.TRIGGER_SOURCE))
+                    .isEqualTo("MANUAL");
+            assertThat(manualTriggerData.get().getString(JobDataKeys.TRIGGERED_BY))
+                    .isEqualTo(actorId.toString());
+        } finally {
+            scheduler.getListenerManager().removeJobListener(listenerName);
+        }
     }
 }

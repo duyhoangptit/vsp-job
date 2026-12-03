@@ -127,6 +127,27 @@ class TaskOrchestratorTest {
     }
 
     @Test
+    void triggerNowPassesActor() {
+        UUID taskId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        when(taskRepositoryPort.findById(taskId)).thenReturn(Optional.of(sampleTask(taskId, UUID.randomUUID())));
+
+        orchestrator.triggerNow(taskId, actorId);
+
+        verify(schedulerGatewayPort).triggerNow(taskId, actorId);
+    }
+
+    @Test
+    void triggerNowThrowsWhenTaskMissing() {
+        UUID taskId = UUID.randomUUID();
+        when(taskRepositoryPort.findById(taskId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> orchestrator.triggerNow(taskId, UUID.randomUUID()))
+                .isInstanceOf(TaskNotFoundException.class);
+        verifyNoInteractions(schedulerGatewayPort);
+    }
+
+    @Test
     void deleteUnschedulesThenRemovesFromRepository() {
         UUID taskId = UUID.randomUUID();
         when(taskRepositoryPort.findById(taskId)).thenReturn(Optional.of(sampleTask(taskId, UUID.randomUUID())));

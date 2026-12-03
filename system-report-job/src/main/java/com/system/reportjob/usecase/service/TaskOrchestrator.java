@@ -70,9 +70,9 @@ public class TaskOrchestrator implements TaskManagementUseCase {
     }
 
     @Override
-    public void triggerNow(UUID taskId) {
+    public void triggerNow(UUID taskId, UUID actorId) {
         requireTask(taskId);
-        schedulerGatewayPort.triggerNow(taskId);
+        schedulerGatewayPort.triggerNow(taskId, actorId);
     }
 
     @Override

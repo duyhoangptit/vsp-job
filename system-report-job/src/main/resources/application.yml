@@ -90,6 +90,11 @@ app:
       skip-limit: 1000
       # Timeout dài hơn EOD vì xử lý khối lượng tương đương export (~30k dòng) qua 2 tasklet + 1 chunk step.
       execution-timeout: 15m
+  history:
+    # Dòng RUNNING bắt đầu trước (now - abandon-after) được coi là bỏ dở -> ABANDONED.
+    abandon-after: 6h
+    # Chu kỳ job dọn lần chạy bỏ dở (mọi node đều chạy; UPDATE idempotent).
+    sweep-interval: 15m
   pgp:
     # 256-bit key, base64. CHỈ dùng giá trị mẫu này cho local dev/test — đổi qua biến môi trường
     # APP_PGP_MASTER_KEY (hoặc override application.yml) trước khi dùng ở môi trường thật.
