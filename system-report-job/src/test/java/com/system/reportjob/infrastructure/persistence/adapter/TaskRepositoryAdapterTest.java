@@ -2,7 +2,9 @@ package com.system.reportjob.infrastructure.persistence.adapter;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.time.Instant;
 import java.time.LocalTime;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -19,6 +21,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import com.system.reportjob.domain.model.PageResult;
+import com.system.reportjob.domain.model.PauseInfo;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.infrastructure.persistence.JpaAuditingConfig;
@@ -123,5 +126,23 @@ class TaskRepositoryAdapterTest {
         adapter.delete(saved.id());
 
         assertThat(adapter.findById(saved.id())).isEmpty();
+    }
+
+    @Test
+    void markPausedThenPauseInfoThenClearPaused() {
+        ScheduledTask paused = adapter.save(sample(new TriggerDefinition.Cron("0 0 1 * * ?")));
+        ScheduledTask running = adapter.save(sample(new TriggerDefinition.Cron("0 0 2 * * ?")));
+        UUID actor = UUID.randomUUID();
+        Instant at = Instant.parse("2026-12-03T10:00:00Z");
+
+        adapter.markPaused(paused.id(), actor, at);
+
+        assertThat(adapter.pauseInfo(List.of(paused.id(), running.id())))
+                .containsOnlyKeys(paused.id())
+                .containsEntry(paused.id(), new PauseInfo(actor, at));
+
+        adapter.clearPaused(paused.id());
+
+        assertThat(adapter.pauseInfo(List.of(paused.id(), running.id()))).isEmpty();
     }
 }

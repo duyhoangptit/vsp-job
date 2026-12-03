@@ -24,6 +24,7 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import com.system.reportjob.domain.model.FireTimes;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
@@ -151,5 +152,32 @@ class QuartzSchedulerGatewayAdapterTest {
         } finally {
             scheduler.getListenerManager().removeJobListener(listenerName);
         }
+    }
+
+    @Test
+    void fireTimesOfCronTask() {
+        ScheduledTask task = new ScheduledTask(
+                UUID.randomUUID(),
+                "cron-task",
+                "test",
+                UUID.randomUUID(),
+                new TriggerDefinition.Cron("0 0 1 * * ?"),
+                "UTC",
+                1,
+                null);
+        adapter.scheduleTask(task);
+
+        FireTimes times = adapter.getFireTimes(task.id());
+
+        assertThat(times.next()).isNotNull();
+        assertThat(times.previous()).isNull();
+    }
+
+    @Test
+    void fireTimesOfUnscheduledTaskAreNull() {
+        FireTimes times = adapter.getFireTimes(UUID.randomUUID());
+
+        assertThat(times.previous()).isNull();
+        assertThat(times.next()).isNull();
     }
 }

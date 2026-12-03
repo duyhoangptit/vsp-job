@@ -5,13 +5,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 
 import com.system.reportjob.domain.exception.JobDefinitionNotFoundException;
 import com.system.reportjob.domain.exception.TaskNotFoundException;
@@ -25,6 +31,7 @@ import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.usecase.ports.in.CreateTaskCommand;
 import com.system.reportjob.usecase.ports.out.JobDefinitionRepositoryPort;
 import com.system.reportjob.usecase.ports.out.SchedulerGatewayPort;
+import com.system.reportjob.usecase.ports.out.TaskExecutionHistoryRepositoryPort;
 import com.system.reportjob.usecase.ports.out.TaskRepositoryPort;
 
 class TaskOrchestratorTest {
@@ -32,6 +39,8 @@ class TaskOrchestratorTest {
     private TaskRepositoryPort taskRepositoryPort;
     private JobDefinitionRepositoryPort jobDefinitionRepositoryPort;
     private SchedulerGatewayPort schedulerGatewayPort;
+    private TaskExecutionHistoryRepositoryPort historyPort;
+    private static final Instant NOW = Instant.parse("2026-12-03T10:00:00Z");
     private TaskOrchestrator orchestrator;
 
     @BeforeEach
@@ -39,7 +48,13 @@ class TaskOrchestratorTest {
         taskRepositoryPort = mock(TaskRepositoryPort.class);
         jobDefinitionRepositoryPort = mock(JobDefinitionRepositoryPort.class);
         schedulerGatewayPort = mock(SchedulerGatewayPort.class);
-        orchestrator = new TaskOrchestrator(taskRepositoryPort, jobDefinitionRepositoryPort, schedulerGatewayPort);
+        historyPort = mock(TaskExecutionHistoryRepositoryPort.class);
+        orchestrator = new TaskOrchestrator(
+                taskRepositoryPort,
+                jobDefinitionRepositoryPort,
+                schedulerGatewayPort,
+                historyPort,
+                Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     private JobDefinition sampleJobDefinition(UUID id) {
@@ -111,7 +126,7 @@ class TaskOrchestratorTest {
         UUID taskId = UUID.randomUUID();
         when(taskRepositoryPort.findById(taskId)).thenReturn(Optional.of(sampleTask(taskId, UUID.randomUUID())));
 
-        orchestrator.pause(taskId);
+        orchestrator.pause(taskId, UUID.randomUUID());
 
         verify(schedulerGatewayPort).pauseTask(taskId);
     }
@@ -121,7 +136,7 @@ class TaskOrchestratorTest {
         UUID taskId = UUID.randomUUID();
         when(taskRepositoryPort.findById(taskId)).thenReturn(Optional.of(sampleTask(taskId, UUID.randomUUID())));
 
-        orchestrator.resume(taskId);
+        orchestrator.resume(taskId, UUID.randomUUID());
 
         verify(schedulerGatewayPort).resumeTask(taskId);
     }
@@ -196,5 +211,100 @@ class TaskOrchestratorTest {
         assertThat(detail.task()).isEqualTo(task);
         assertThat(detail.jobDefinition()).isEqualTo(definition);
         assertThat(detail.state()).isEqualTo(TriggerState.NORMAL);
+    }
+
+    @Test
+    void pauseRecordsActorAndResumeClearsIt() {
+        UUID taskId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        when(taskRepositoryPort.findById(taskId)).thenReturn(Optional.of(sampleTask(taskId, UUID.randomUUID())));
+
+        orchestrator.pause(taskId, actorId);
+        orchestrator.resume(taskId, actorId);
+
+        var inOrder = inOrder(schedulerGatewayPort, taskRepositoryPort);
+        inOrder.verify(schedulerGatewayPort).pauseTask(taskId);
+        inOrder.verify(taskRepositoryPort).markPaused(taskId, actorId, NOW);
+        inOrder.verify(schedulerGatewayPort).resumeTask(taskId);
+        inOrder.verify(taskRepositoryPort).clearPaused(taskId);
+    }
+
+    @Test
+    void searchOverviewCombinesStateFireTimesAndLastRun() {
+        UUID taskId = UUID.randomUUID();
+        UUID jobDefinitionId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        ScheduledTask task = sampleTask(taskId, jobDefinitionId);
+        JobDefinition definition = sampleJobDefinition(jobDefinitionId);
+        FireTimes fireTimes = new FireTimes(NOW.minusSeconds(60), NOW.plusSeconds(60));
+        TaskExecutionRecord lastRun =
+                new TaskExecutionRecord(UUID.randomUUID(), taskId, "daily-report", NOW, NOW, "boom");
+        when(taskRepositoryPort.search("rep", PageRequest.of(0, 20)))
+                .thenReturn(new PageResult<>(List.of(task), 0, 20, 1, 1));
+        when(jobDefinitionRepositoryPort.findById(jobDefinitionId)).thenReturn(Optional.of(definition));
+        when(schedulerGatewayPort.getTriggerState(taskId)).thenReturn(TriggerState.PAUSED);
+        when(schedulerGatewayPort.getFireTimes(taskId)).thenReturn(fireTimes);
+        when(taskRepositoryPort.pauseInfo(any())).thenReturn(Map.of(taskId, new PauseInfo(actorId, NOW)));
+        when(historyPort.latestByTaskIds(any())).thenReturn(Map.of(taskId, lastRun));
+
+        PageResult<TaskOverview> result = orchestrator.searchOverview("rep", null, PageRequest.of(0, 20));
+
+        assertThat(result.totalElements()).isEqualTo(1);
+        TaskOverview row = result.content().get(0);
+        assertThat(row.task()).isEqualTo(task);
+        assertThat(row.definition()).isEqualTo(definition);
+        assertThat(row.state()).isEqualTo(TriggerState.PAUSED);
+        assertThat(row.fireTimes()).isEqualTo(fireTimes);
+        assertThat(row.pausedBy()).isEqualTo(actorId);
+        assertThat(row.pausedAt()).isEqualTo(NOW);
+        assertThat(row.lastRun()).isEqualTo(lastRun);
+    }
+
+    @Test
+    void searchOverviewFiltersByStateAcrossPages() {
+        UUID jobDefinitionId = UUID.randomUUID();
+        List<ScheduledTask> tasks = new java.util.ArrayList<>();
+        Map<UUID, TriggerState> states = new HashMap<>();
+        for (int i = 0; i < 25; i++) {
+            ScheduledTask t = sampleTask(UUID.randomUUID(), jobDefinitionId);
+            tasks.add(t);
+            states.put(t.id(), (i == 2 || i == 13 || i == 24) ? TriggerState.PAUSED : TriggerState.NORMAL);
+        }
+        when(taskRepositoryPort.search(any(), any(Pageable.class))).thenReturn(new PageResult<>(tasks, 0, 25, 25, 1));
+        when(jobDefinitionRepositoryPort.findById(jobDefinitionId))
+                .thenReturn(Optional.of(sampleJobDefinition(jobDefinitionId)));
+        states.forEach(
+                (id, st) -> when(schedulerGatewayPort.getTriggerState(id)).thenReturn(st));
+        when(schedulerGatewayPort.getFireTimes(any())).thenReturn(FireTimes.none());
+        when(taskRepositoryPort.pauseInfo(any())).thenReturn(Map.of());
+        when(historyPort.latestByTaskIds(any())).thenReturn(Map.of());
+
+        PageResult<TaskOverview> result = orchestrator.searchOverview(null, TriggerState.PAUSED, PageRequest.of(0, 10));
+
+        assertThat(result.content()).hasSize(3);
+        assertThat(result.totalElements()).isEqualTo(3);
+        assertThat(result.totalPages()).isEqualTo(1);
+        assertThat(result.content()).allMatch(o -> o.state() == TriggerState.PAUSED);
+    }
+
+    @Test
+    void overviewOfUnscheduledTaskHasNoneStateAndNullTimes() {
+        UUID taskId = UUID.randomUUID();
+        UUID jobDefinitionId = UUID.randomUUID();
+        when(taskRepositoryPort.findById(taskId)).thenReturn(Optional.of(sampleTask(taskId, jobDefinitionId)));
+        when(jobDefinitionRepositoryPort.findById(jobDefinitionId))
+                .thenReturn(Optional.of(sampleJobDefinition(jobDefinitionId)));
+        when(schedulerGatewayPort.getTriggerState(taskId)).thenReturn(TriggerState.NONE);
+        when(schedulerGatewayPort.getFireTimes(taskId)).thenReturn(FireTimes.none());
+        when(taskRepositoryPort.pauseInfo(any())).thenReturn(Map.of());
+        when(historyPort.latestByTaskIds(any())).thenReturn(Map.of());
+
+        TaskOverview overview = orchestrator.getOverview(taskId);
+
+        assertThat(overview.state()).isEqualTo(TriggerState.NONE);
+        assertThat(overview.fireTimes().previous()).isNull();
+        assertThat(overview.fireTimes().next()).isNull();
+        assertThat(overview.pausedBy()).isNull();
+        assertThat(overview.lastRun()).isNull();
     }
 }

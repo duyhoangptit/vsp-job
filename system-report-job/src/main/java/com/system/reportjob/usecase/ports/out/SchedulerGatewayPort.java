@@ -2,6 +2,7 @@ package com.system.reportjob.usecase.ports.out;
 
 import java.util.UUID;
 
+import com.system.reportjob.domain.model.FireTimes;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TriggerState;
 
@@ -22,4 +23,7 @@ public interface SchedulerGatewayPort {
     void triggerNow(UUID taskId, UUID actorId);
 
     TriggerState getTriggerState(UUID taskId);
+
+    /** Lần bắn trước/sau của task; cả hai null nếu task chưa lên lịch. */
+    FireTimes getFireTimes(UUID taskId);
 }

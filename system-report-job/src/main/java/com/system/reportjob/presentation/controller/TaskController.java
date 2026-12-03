@@ -81,14 +81,14 @@ public class TaskController {
     }
 
     @PutMapping("/pause/{id}")
-    public ApiResponse<Void> pause(@PathVariable UUID id) {
-        taskManagementUseCase.pause(id);
+    public ApiResponse<Void> pause(@PathVariable UUID id, Authentication authentication) {
+        taskManagementUseCase.pause(id, CurrentActor.id(authentication));
         return ApiResponse.ok();
     }
 
     @PutMapping("/resume/{id}")
-    public ApiResponse<Void> resume(@PathVariable UUID id) {
-        taskManagementUseCase.resume(id);
+    public ApiResponse<Void> resume(@PathVariable UUID id, Authentication authentication) {
+        taskManagementUseCase.resume(id, CurrentActor.id(authentication));
         return ApiResponse.ok();
     }
 

@@ -1,5 +1,6 @@
 package com.system.reportjob.infrastructure.persistence.entity;
 
+import java.time.Instant;
 import java.time.LocalTime;
 import java.util.UUID;
 
@@ -71,4 +72,10 @@ public class TaskEntity extends BaseEntity {
 
     @Column(name = "description")
     private String description;
+
+    @Column(name = "paused_by")
+    private UUID pausedBy;
+
+    @Column(name = "paused_at")
+    private Instant pausedAt;
 }

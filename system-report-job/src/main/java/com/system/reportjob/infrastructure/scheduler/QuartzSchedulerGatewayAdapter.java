@@ -1,5 +1,7 @@
 package com.system.reportjob.infrastructure.scheduler;
 
+import java.time.Instant;
+import java.util.Date;
 import java.util.Set;
 import java.util.UUID;
 
@@ -13,6 +15,7 @@ import org.quartz.Trigger;
 import org.springframework.stereotype.Component;
 
 import com.system.reportjob.domain.exception.TaskNotScheduledException;
+import com.system.reportjob.domain.model.FireTimes;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TriggerSource;
 import com.system.reportjob.domain.model.TriggerState;
@@ -105,6 +108,26 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
         } catch (SchedulerException e) {
             throw new IllegalStateException("Không thể lấy trạng thái task " + taskId, e);
         }
+    }
+
+    @Override
+    public FireTimes getFireTimes(UUID taskId) {
+        try {
+            JobKey jobKey = QuartzIdentifiers.jobKey(taskId);
+            if (!scheduler.checkExists(jobKey)) {
+                return FireTimes.none();
+            }
+            for (Trigger trigger : scheduler.getTriggersOfJob(jobKey)) {
+                return new FireTimes(toInstant(trigger.getPreviousFireTime()), toInstant(trigger.getNextFireTime()));
+            }
+            return FireTimes.none();
+        } catch (SchedulerException e) {
+            throw new IllegalStateException("Không thể lấy giờ chạy của task " + taskId, e);
+        }
+    }
+
+    private static Instant toInstant(Date date) {
+        return date == null ? null : date.toInstant();
     }
 
     private TriggerState mapState(Trigger.TriggerState state) {
