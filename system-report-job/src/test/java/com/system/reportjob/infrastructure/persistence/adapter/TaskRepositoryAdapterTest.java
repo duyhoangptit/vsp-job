@@ -145,4 +145,25 @@ class TaskRepositoryAdapterTest {
 
         assertThat(adapter.pauseInfo(List.of(paused.id(), running.id()))).isEmpty();
     }
+
+    @Test
+    void savePreservesPauseColumnsOfExistingRow() {
+        ScheduledTask task = adapter.save(sample(new TriggerDefinition.Cron("0 0 1 * * ?")));
+        UUID actor = UUID.randomUUID();
+        Instant at = Instant.parse("2026-12-03T10:00:00Z");
+        adapter.markPaused(task.id(), actor, at);
+
+        adapter.save(new ScheduledTask(
+                task.id(),
+                task.name(),
+                task.group(),
+                task.jobDefinitionId(),
+                task.trigger(),
+                task.timezoneId(),
+                task.priority(),
+                "changed description"));
+
+        assertThat(adapter.pauseInfo(List.of(task.id()))).containsEntry(task.id(), new PauseInfo(actor, at));
+        assertThat(adapter.findById(task.id()).orElseThrow().description()).isEqualTo("changed description");
+    }
 }

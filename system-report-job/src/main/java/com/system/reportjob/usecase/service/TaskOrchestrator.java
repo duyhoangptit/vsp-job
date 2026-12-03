@@ -1,7 +1,6 @@
 package com.system.reportjob.usecase.service;
 
 import java.time.Clock;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -157,13 +156,14 @@ public class TaskOrchestrator implements TaskManagementUseCase {
         List<UUID> ids = tasks.stream().map(ScheduledTask::id).toList();
         Map<UUID, PauseInfo> pauses = taskRepositoryPort.pauseInfo(ids);
         Map<UUID, TaskExecutionRecord> lastRuns = taskExecutionHistoryRepositoryPort.latestByTaskIds(ids);
-        Map<UUID, JobDefinition> definitions = new HashMap<>();
+        Map<UUID, JobDefinition> definitions = jobDefinitionRepositoryPort.findAllByIds(
+                tasks.stream().map(ScheduledTask::jobDefinitionId).distinct().toList());
         return tasks.stream()
                 .map(task -> {
-                    JobDefinition definition =
-                            definitions.computeIfAbsent(task.jobDefinitionId(), id -> jobDefinitionRepositoryPort
-                                    .findById(id)
-                                    .orElseThrow(() -> new JobDefinitionNotFoundException(id)));
+                    JobDefinition definition = definitions.get(task.jobDefinitionId());
+                    if (definition == null) {
+                        throw new JobDefinitionNotFoundException(task.jobDefinitionId());
+                    }
                     PauseInfo pause = pauses.get(task.id());
                     return new TaskOverview(
                             task,

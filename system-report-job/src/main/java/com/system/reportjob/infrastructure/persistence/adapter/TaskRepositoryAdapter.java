@@ -31,7 +31,13 @@ public class TaskRepositoryAdapter implements TaskRepositoryPort {
 
     @Override
     public ScheduledTask save(ScheduledTask task) {
-        return toDomain(jpaRepository.save(toEntity(task)));
+        TaskEntity entity = toEntity(task);
+        // Domain không mang cột tạm dừng: giữ nguyên khi ghi đè một dòng đã tồn tại
+        jpaRepository.findById(task.id()).ifPresent(existing -> {
+            entity.setPausedBy(existing.getPausedBy());
+            entity.setPausedAt(existing.getPausedAt());
+        });
+        return toDomain(jpaRepository.save(entity));
     }
 
     @Override

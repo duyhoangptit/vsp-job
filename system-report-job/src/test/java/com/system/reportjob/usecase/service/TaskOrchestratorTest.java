@@ -241,7 +241,7 @@ class TaskOrchestratorTest {
                 new TaskExecutionRecord(UUID.randomUUID(), taskId, "daily-report", NOW, NOW, "boom");
         when(taskRepositoryPort.search("rep", PageRequest.of(0, 20)))
                 .thenReturn(new PageResult<>(List.of(task), 0, 20, 1, 1));
-        when(jobDefinitionRepositoryPort.findById(jobDefinitionId)).thenReturn(Optional.of(definition));
+        when(jobDefinitionRepositoryPort.findAllByIds(any())).thenReturn(Map.of(jobDefinitionId, definition));
         when(schedulerGatewayPort.getTriggerState(taskId)).thenReturn(TriggerState.PAUSED);
         when(schedulerGatewayPort.getFireTimes(taskId)).thenReturn(fireTimes);
         when(taskRepositoryPort.pauseInfo(any())).thenReturn(Map.of(taskId, new PauseInfo(actorId, NOW)));
@@ -271,8 +271,8 @@ class TaskOrchestratorTest {
             states.put(t.id(), (i == 2 || i == 13 || i == 24) ? TriggerState.PAUSED : TriggerState.NORMAL);
         }
         when(taskRepositoryPort.search(any(), any(Pageable.class))).thenReturn(new PageResult<>(tasks, 0, 25, 25, 1));
-        when(jobDefinitionRepositoryPort.findById(jobDefinitionId))
-                .thenReturn(Optional.of(sampleJobDefinition(jobDefinitionId)));
+        when(jobDefinitionRepositoryPort.findAllByIds(any()))
+                .thenReturn(Map.of(jobDefinitionId, sampleJobDefinition(jobDefinitionId)));
         states.forEach(
                 (id, st) -> when(schedulerGatewayPort.getTriggerState(id)).thenReturn(st));
         when(schedulerGatewayPort.getFireTimes(any())).thenReturn(FireTimes.none());
@@ -285,6 +285,8 @@ class TaskOrchestratorTest {
         assertThat(result.totalElements()).isEqualTo(3);
         assertThat(result.totalPages()).isEqualTo(1);
         assertThat(result.content()).allMatch(o -> o.state() == TriggerState.PAUSED);
+        verify(jobDefinitionRepositoryPort).findAllByIds(List.of(jobDefinitionId));
+        verify(jobDefinitionRepositoryPort, never()).findById(any());
     }
 
     @Test
@@ -292,8 +294,8 @@ class TaskOrchestratorTest {
         UUID taskId = UUID.randomUUID();
         UUID jobDefinitionId = UUID.randomUUID();
         when(taskRepositoryPort.findById(taskId)).thenReturn(Optional.of(sampleTask(taskId, jobDefinitionId)));
-        when(jobDefinitionRepositoryPort.findById(jobDefinitionId))
-                .thenReturn(Optional.of(sampleJobDefinition(jobDefinitionId)));
+        when(jobDefinitionRepositoryPort.findAllByIds(any()))
+                .thenReturn(Map.of(jobDefinitionId, sampleJobDefinition(jobDefinitionId)));
         when(schedulerGatewayPort.getTriggerState(taskId)).thenReturn(TriggerState.NONE);
         when(schedulerGatewayPort.getFireTimes(taskId)).thenReturn(FireTimes.none());
         when(taskRepositoryPort.pauseInfo(any())).thenReturn(Map.of());

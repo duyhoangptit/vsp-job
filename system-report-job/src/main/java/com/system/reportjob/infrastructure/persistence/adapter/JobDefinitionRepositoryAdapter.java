@@ -1,5 +1,8 @@
 package com.system.reportjob.infrastructure.persistence.adapter;
 
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -28,6 +31,13 @@ public class JobDefinitionRepositoryAdapter implements JobDefinitionRepositoryPo
     @Override
     public Optional<JobDefinition> findById(UUID id) {
         return jpaRepository.findById(id).map(this::toDomain);
+    }
+
+    @Override
+    public Map<UUID, JobDefinition> findAllByIds(Collection<UUID> ids) {
+        Map<UUID, JobDefinition> result = new HashMap<>();
+        jpaRepository.findAllById(ids).forEach(e -> result.put(e.getId(), toDomain(e)));
+        return result;
     }
 
     @Override
