@@ -19,6 +19,9 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.system.reportjob.domain.model.JobDefinition;
@@ -75,13 +78,23 @@ public class HttpCallJobAction implements JobAction {
         if (expression.headers() != null) {
             expression.headers().forEach(headers::set);
         }
-        URI uri = URI.create(expression.url());
-        ResponseEntity<byte[]> response = restClient
-                .method(HttpMethod.valueOf(expression.method()))
-                .uri(uri)
-                .headers(h -> h.addAll(headers))
-                .retrieve()
-                .toEntity(byte[].class);
+        URI uri = toUri(expression.url());
+        ResponseEntity<byte[]> response;
+        try {
+            response = restClient
+                    .method(HttpMethod.valueOf(expression.method()))
+                    .uri(uri)
+                    .headers(h -> h.addAll(headers))
+                    .retrieve()
+                    .toEntity(byte[].class);
+        } catch (RestClientResponseException e) {
+            // message của e chứa body phản hồi -> không bao giờ giữ e làm cause
+            throw new HttpCallFailedException("HTTP " + e.getStatusCode().value() + " từ " + uri.getHost());
+        } catch (RestClientException e) {
+            // ResourceAccessException & co. mang URL đầy đủ (path + query) -> chỉ giữ host và loại lỗi
+            throw new HttpCallFailedException(
+                    "Lỗi gọi HTTP tới " + uri.getHost() + ": " + e.getClass().getSimpleName());
+        }
         byte[] body = response.getBody();
         int bytes = body == null ? 0 : body.length;
         int status = response.getStatusCode().value();
@@ -92,6 +105,15 @@ public class HttpCallJobAction implements JobAction {
         summary.put("host", uri.getHost());
         summary.put("responseBytes", bytes);
         return JobResult.succeeded(summary);
+    }
+
+    /** URL hợp lệ dùng nguyên văn; URL có ký tự cần encode (ví dụ dấu cách) thì encode như trước. */
+    private static URI toUri(String url) {
+        try {
+            return URI.create(url);
+        } catch (IllegalArgumentException e) {
+            return UriComponentsBuilder.fromUriString(url).encode().build().toUri();
+        }
     }
 
     record HttpCallExpression(String url, String method, Map<String, String> headers) {}
