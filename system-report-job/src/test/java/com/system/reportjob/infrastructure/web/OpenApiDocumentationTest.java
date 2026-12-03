@@ -60,6 +60,17 @@ class OpenApiDocumentationTest {
     }
 
     @Test
+    void localTimeFieldsAreDocumentedAsTimeStrings() throws Exception {
+        String schema = "$.components.schemas.TaskOverviewResponse.properties.";
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(schema + "startingDailyAt.type").value("string"))
+                .andExpect(jsonPath(schema + "startingDailyAt.format").value("time"))
+                .andExpect(jsonPath(schema + "endingDailyAt.type").value("string"))
+                .andExpect(jsonPath(schema + "endingDailyAt.format").value("time"));
+    }
+
+    @Test
     void swaggerUiIsServed() throws Exception {
         mockMvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
     }

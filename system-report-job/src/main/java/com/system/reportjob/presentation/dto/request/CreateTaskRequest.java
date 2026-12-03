@@ -9,6 +9,8 @@ import jakarta.validation.constraints.NotNull;
 import com.system.reportjob.domain.model.TriggerType;
 import com.system.reportjob.infrastructure.common.ValidCron;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 public record CreateTaskRequest(
         @NotBlank String name,
         @NotBlank String group,
@@ -19,8 +21,9 @@ public record CreateTaskRequest(
         Integer repeatCount,
         Integer intervalInDays,
         Integer intervalInMinutes,
-        LocalTime startingDailyAt,
-        LocalTime endingDailyAt,
+        // Jackson đọc LocalTime từ chuỗi "HH:mm:ss"; mặc định springdoc lại mô tả là object
+        @Schema(type = "string", format = "time", example = "08:00:00") LocalTime startingDailyAt,
+        @Schema(type = "string", format = "time", example = "17:30:00") LocalTime endingDailyAt,
         String calendarName,
         String timezoneId,
         Integer priority,

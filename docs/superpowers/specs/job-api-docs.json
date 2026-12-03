@@ -787,10 +787,14 @@
             "format" : "int32"
           },
           "startingDailyAt" : {
-            "$ref" : "#/components/schemas/LocalTime"
+            "type" : "string",
+            "format" : "time",
+            "example" : "08:00:00"
           },
           "endingDailyAt" : {
-            "$ref" : "#/components/schemas/LocalTime"
+            "type" : "string",
+            "format" : "time",
+            "example" : "17:30:00"
           },
           "calendarName" : {
             "type" : "string"
@@ -804,27 +808,6 @@
           },
           "description" : {
             "type" : "string"
-          }
-        }
-      },
-      "LocalTime" : {
-        "type" : "object",
-        "properties" : {
-          "hour" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "minute" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "second" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "nano" : {
-            "type" : "integer",
-            "format" : "int32"
           }
         }
       },
@@ -1004,10 +987,14 @@
             "format" : "int32"
           },
           "startingDailyAt" : {
-            "$ref" : "#/components/schemas/LocalTime"
+            "type" : "string",
+            "format" : "time",
+            "example" : "08:00:00"
           },
           "endingDailyAt" : {
-            "$ref" : "#/components/schemas/LocalTime"
+            "type" : "string",
+            "format" : "time",
+            "example" : "17:30:00"
           },
           "timezoneId" : {
             "type" : "string"

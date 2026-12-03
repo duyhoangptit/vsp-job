@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 
@@ -222,6 +223,38 @@ class TaskControllerTest {
                 .andExpect(jsonPath("$.data.data[0].nextFireTime").value("2026-12-04T01:00:00Z"))
                 .andExpect(jsonPath("$.data.data[0].lastRun.status").value("SUCCEEDED"))
                 .andExpect(jsonPath("$.data.data[0].lastRun.durationMs").value(2000));
+    }
+
+    @Test
+    void dailyIntervalTimesAreSerializedAsTimeStrings() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        UUID defId = UUID.randomUUID();
+        TaskOverview base = overview(taskId, defId, TriggerState.NORMAL);
+        ScheduledTask daily = new ScheduledTask(
+                taskId,
+                "daily-window",
+                "reports",
+                defId,
+                new TriggerDefinition.DailyTimeInterval(LocalTime.of(8, 0), LocalTime.of(17, 30), 15),
+                "Asia/Ho_Chi_Minh",
+                5,
+                null);
+        when(taskManagementUseCase.searchOverview(any(), any(), any()))
+                .thenReturn(new PageResult<>(
+                        List.of(new TaskOverview(
+                                daily, base.definition(), base.state(), base.fireTimes(), null, null, base.lastRun())),
+                        0,
+                        20,
+                        1,
+                        1));
+
+        // OpenAPI phải khớp hình JSON thật: chuỗi "HH:mm:ss", không phải object {hour,minute,...}
+        mockMvc.perform(get("/api/tasks/search").with(as(JobPermissions.TASK_VIEW)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.data[0].triggerType").value("DAILY_TIME_INTERVAL"))
+                .andExpect(jsonPath("$.data.data[0].startingDailyAt").value("08:00:00"))
+                .andExpect(jsonPath("$.data.data[0].endingDailyAt").value("17:30:00"))
+                .andExpect(jsonPath("$.data.data[0].intervalInMinutes").value(15));
     }
 
     @Test

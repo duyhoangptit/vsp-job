@@ -10,6 +10,8 @@ import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.domain.model.TriggerType;
 
+import io.swagger.v3.oas.annotations.media.Schema;
+
 public record TaskOverviewResponse(
         UUID id,
         String name,
@@ -24,8 +26,9 @@ public record TaskOverviewResponse(
         Integer repeatCount,
         Integer intervalInMinutes,
         Integer intervalInDays,
-        LocalTime startingDailyAt,
-        LocalTime endingDailyAt,
+        // Jackson ghi LocalTime thành chuỗi "HH:mm:ss"; mặc định springdoc lại mô tả là object
+        @Schema(type = "string", format = "time", example = "08:00:00") LocalTime startingDailyAt,
+        @Schema(type = "string", format = "time", example = "17:30:00") LocalTime endingDailyAt,
         String timezoneId,
         String calendarName,
         TriggerState state,
