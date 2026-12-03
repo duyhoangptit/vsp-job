@@ -18,13 +18,17 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.domain.model.ScheduledTask;
+import com.system.reportjob.domain.model.TaskOverview;
 import com.system.reportjob.domain.model.TriggerDefinition;
+import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.domain.model.TriggerType;
 import com.system.reportjob.infrastructure.common.ApiResponse;
 import com.system.reportjob.infrastructure.common.PageResponse;
 import com.system.reportjob.infrastructure.security.CurrentActor;
+import com.system.reportjob.infrastructure.security.JobPermissions;
 import com.system.reportjob.presentation.dto.request.CreateTaskRequest;
 import com.system.reportjob.presentation.dto.response.TaskDetailResponse;
+import com.system.reportjob.presentation.dto.response.TaskOverviewResponse;
 import com.system.reportjob.presentation.dto.response.TaskResponse;
 import com.system.reportjob.usecase.ports.in.CreateTaskCommand;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
@@ -45,10 +49,12 @@ public class TaskController {
     }
 
     @GetMapping("/search")
-    public ApiResponse<PageResponse<TaskResponse>> search(
-            @RequestParam(required = false) String keyword, Pageable pageable) {
-        PageResult<ScheduledTask> result = taskManagementUseCase.search(keyword, pageable);
-        return ApiResponse.ok(PageResponse.from(result, TaskResponse::from));
+    public ApiResponse<PageResponse<TaskOverviewResponse>> search(
+            @RequestParam(required = false) String keyword,
+            @RequestParam(required = false) TriggerState state,
+            Pageable pageable) {
+        PageResult<TaskOverview> result = taskManagementUseCase.searchOverview(keyword, state, pageable);
+        return ApiResponse.ok(PageResponse.from(result, TaskOverviewResponse::from));
     }
 
     @PostMapping
@@ -70,8 +76,9 @@ public class TaskController {
     }
 
     @GetMapping("/{id}")
-    public ApiResponse<TaskDetailResponse> detail(@PathVariable UUID id) {
-        return ApiResponse.ok(TaskDetailResponse.from(taskManagementUseCase.getDetail(id)));
+    public ApiResponse<TaskDetailResponse> detail(@PathVariable UUID id, Authentication authentication) {
+        boolean canSeeExpression = CurrentActor.has(authentication, JobPermissions.DEFINITION_MANAGE);
+        return ApiResponse.ok(TaskDetailResponse.from(taskManagementUseCase.getOverview(id), canSeeExpression));
     }
 
     @DeleteMapping("/{id}")

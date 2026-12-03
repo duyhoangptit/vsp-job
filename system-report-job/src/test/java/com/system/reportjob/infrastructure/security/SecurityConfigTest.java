@@ -31,6 +31,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import com.system.reportjob.domain.model.HistoryQuery;
 import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.infrastructure.common.GlobalExceptionHandler;
 import com.system.reportjob.presentation.controller.CompanyPgpKeyConfigController;
@@ -93,8 +94,10 @@ class SecurityConfigTest {
     @ParameterizedTest
     @MethodSource("matrix")
     void permissionMatrix(HttpMethod method, String path, String perm, int expected) throws Exception {
-        when(taskManagementUseCase.search(any(), any())).thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
-        when(taskHistoryQueryUseCase.search(any(), any())).thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
+        when(taskManagementUseCase.searchOverview(any(), any(), any()))
+                .thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
+        when(taskHistoryQueryUseCase.search(any(HistoryQuery.class), any()))
+                .thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
         when(companyPgpKeyConfigUseCase.list()).thenReturn(List.of());
 
         mockMvc.perform(request(method, path).with(token(UUID.randomUUID().toString(), perm)))

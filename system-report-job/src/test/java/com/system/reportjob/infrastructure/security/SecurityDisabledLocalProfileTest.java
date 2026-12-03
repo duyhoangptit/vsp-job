@@ -36,7 +36,8 @@ class SecurityDisabledLocalProfileTest {
 
     @Test
     void searchWithoutTokenReturns200() throws Exception {
-        when(taskManagementUseCase.search(any(), any())).thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
+        when(taskManagementUseCase.searchOverview(any(), any(), any()))
+                .thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
         mockMvc.perform(get("/api/tasks/search")).andExpect(status().isOk());
     }
 }

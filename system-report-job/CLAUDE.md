@@ -42,7 +42,7 @@ Testcontainers PostgreSQL, so those require Docker locally and in CI.
 
 Clean Architecture, three layers, one-directional dependency rule:
 `infrastructure → usecase → domain`. **`domain/` must never import Spring, JPA, or Quartz types** —
-it's plain Java records/enums. Package root: `com.corebanking.systemreportjob`.
+it's plain Java records/enums. Package root: `com.system.reportjob`.
 
 - **`domain/model`** — `ScheduledTask` (the "when"), `JobDefinition` (the "what", `jobType` +
   `expression` JSON), `TriggerDefinition` (sealed interface: `Cron` / `Simple` / `CalendarInterval`
@@ -103,5 +103,44 @@ These read like they might be bugs/gaps but are intentional — see spec §8 bef
   sealed-interface case if a real custom-trigger need shows up.
 - `management.endpoints.web.exposure.include` is deliberately narrow (`health,info,prometheus`),
   not `*`.
-- Auth is out of scope here (assumed handled by a gateway/other service) — Swagger
-  `@SecurityRequirement` annotations are documentation only, not enforcement.
+- Security: stateless OAuth2 resource server (`infrastructure/security/SecurityConfig`) validating
+  ES256 JWTs from vsp-identity-service via JWKS. Authorities = the `perms` claim as-is; `sub` must
+  be a UUID and is the actor recorded for audits (`CurrentActor.id/has`). Authorization is by path +
+  method, unlisted paths are denied:
+
+  | Permission | Grants |
+  |---|---|
+  | `job.task.view` | `GET /api/tasks/**`, `GET /api/task-history/**` |
+  | `job.task.operate` | start, trigger-now, pause, resume |
+  | `job.task.manage` | create / delete task |
+  | `job.definition.manage` | job-definition write APIs; also reveals `jobDefinition.expression` in task detail (hidden = null otherwise) |
+  | `job.pgp_key.view` / `job.pgp_key.manage` | company PGP key config read / write |
+
+  `app.security.enabled=false` (env `APP_SECURITY_ENABLED`) disables auth: every caller gets every
+  `job.*` permission and actor `00000000-0000-0000-0000-000000000000`. It is only accepted with
+  profile `local` or `dev` — startup fails otherwise. Swagger/OpenAPI endpoints are open only on those profiles.
+
+## Execution history
+
+Each Quartz fire writes a `TaskExecutionRecord` row (`QuartzJobListener`): inserted as `RUNNING`,
+then completed to `SUCCEEDED` / `SKIPPED` / `FAILED` / `ABANDONED` (`ExecutionStatus`) with
+`triggerSource` (`SCHEDULED` / `MANUAL`) and `triggeredBy` (actor UUID for manual runs). A
+`JobAction` returns a `JobResult` (`succeeded(summary)` or `skipped(reason)`); its message and
+summary land in `message` / `resultSummary`, and failures fill `errorType` / `errorDetail`.
+`AbandonedRunSweeper` (Quartz SchedulerListener + `@Scheduled`) marks `RUNNING` rows left by a dead
+node or crash as `ABANDONED`. Read API: `GET /api/task-history/search` (filters `taskId`, `taskName`,
+`status`, `triggerSource`, ISO-8601 `from`/`to`) and `GET /api/task-history/{id}` (404 `execution.not_found`).
+Ops screen: `GET /api/tasks/search` (`keyword`, `state`) and `GET /api/tasks/{id}` return
+`TaskOverviewResponse` (trigger config, Quartz state, previous/next fire time, paused by/at, last run).
+
+## Running locally for the console
+
+```bash
+SERVER_PORT=8089 APP_SECURITY_ENABLED=false mvn spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+Regenerate the OpenAPI JSON the frontend builds its client from (opt-in, needs Docker):
+
+```bash
+mvn test -Dtest=OpenApiDocumentationTest -Dopenapi.dump=$PWD/../docs/superpowers/specs/job-api-docs.json
+```
