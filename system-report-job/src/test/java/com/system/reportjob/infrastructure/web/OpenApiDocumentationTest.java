@@ -22,7 +22,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
  * sớm thay vì chỉ phát hiện khi mở tay Swagger UI.
  */
 @SpringBootTest
-@AutoConfigureMockMvc
+@AutoConfigureMockMvc(addFilters = false)
 @ActiveProfiles("test")
 @Testcontainers
 class OpenApiDocumentationTest {

@@ -26,6 +26,11 @@ spring:
         globally_quoted_identifiers: true
   flyway:
     enabled: true
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: ${APP_JWKS_URI:http://localhost:8081/t/ticket-staff/.well-known/jwks.json}
   data:
     redis:   # only used to follow the VSP system clock (vsp.clock.follow-enabled); connects lazily
       host: ${APP_REDIS_HOST:localhost}
@@ -57,6 +62,11 @@ spring:
             useProperties: true
 
 app:
+  security:
+    # false chỉ hợp lệ với profile local/dev: mọi request chạy với actor 00000000-... và đủ quyền job.*
+    enabled: ${APP_SECURITY_ENABLED:true}
+    # iss kỳ vọng; rỗng = chỉ verify chữ ký + hạn
+    issuer: ${APP_JWT_ISSUER:}
   http-client:
     # Timeout cho RestClient dùng trong job action (tránh treo worker thread của Quartz).
     connect-timeout: 5s

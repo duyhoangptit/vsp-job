@@ -1,0 +1,180 @@
+package com.system.reportjob.infrastructure.security;
+
+import static com.system.reportjob.infrastructure.security.JobPermissions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.http.HttpMethod.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.util.List;
+import java.util.UUID;
+import java.util.stream.Stream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
+
+import com.system.reportjob.domain.model.PageResult;
+import com.system.reportjob.infrastructure.common.GlobalExceptionHandler;
+import com.system.reportjob.presentation.controller.CompanyPgpKeyConfigController;
+import com.system.reportjob.presentation.controller.JobDefinitionController;
+import com.system.reportjob.presentation.controller.TaskController;
+import com.system.reportjob.presentation.controller.TaskHistoryController;
+import com.system.reportjob.usecase.ports.in.CompanyPgpKeyConfigUseCase;
+import com.system.reportjob.usecase.ports.in.JobDefinitionUseCase;
+import com.system.reportjob.usecase.ports.in.TaskHistoryQueryUseCase;
+import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
+
+@WebMvcTest({
+    TaskController.class,
+    TaskHistoryController.class,
+    JobDefinitionController.class,
+    CompanyPgpKeyConfigController.class
+})
+@Import({SecurityConfig.class, GlobalExceptionHandler.class})
+@ActiveProfiles("test")
+class SecurityConfigTest {
+
+    static final String ID = UUID.randomUUID().toString();
+
+    @Autowired
+    MockMvc mockMvc;
+
+    @MockitoBean
+    JwtDecoder jwtDecoder;
+
+    @MockitoBean
+    TaskManagementUseCase taskManagementUseCase;
+
+    @MockitoBean
+    TaskHistoryQueryUseCase taskHistoryQueryUseCase;
+
+    @MockitoBean
+    JobDefinitionUseCase jobDefinitionUseCase;
+
+    @MockitoBean
+    CompanyPgpKeyConfigUseCase companyPgpKeyConfigUseCase;
+
+    static Stream<Arguments> matrix() {
+        return Stream.of(
+                Arguments.of(GET, "/api/tasks/search", TASK_VIEW, 200),
+                Arguments.of(GET, "/api/tasks/search", null, 403),
+                Arguments.of(GET, "/api/task-history/search", TASK_VIEW, 200),
+                Arguments.of(POST, "/api/tasks/trigger-now/" + ID, TASK_OPERATE, 200),
+                Arguments.of(POST, "/api/tasks/trigger-now/" + ID, TASK_VIEW, 403),
+                Arguments.of(PUT, "/api/tasks/pause/" + ID, TASK_OPERATE, 200),
+                Arguments.of(PUT, "/api/tasks/resume/" + ID, TASK_OPERATE, 200),
+                Arguments.of(POST, "/api/tasks/start/" + ID, TASK_OPERATE, 200),
+                Arguments.of(DELETE, "/api/tasks/" + ID, TASK_OPERATE, 403),
+                Arguments.of(DELETE, "/api/tasks/" + ID, TASK_MANAGE, 200),
+                Arguments.of(DELETE, "/api/job-definitions/" + ID, TASK_MANAGE, 403),
+                Arguments.of(DELETE, "/api/job-definitions/" + ID, DEFINITION_MANAGE, 200),
+                Arguments.of(GET, "/api/company-pgp-key-configs", PGP_KEY_VIEW, 200),
+                Arguments.of(DELETE, "/api/company-pgp-key-configs/ABC", PGP_KEY_VIEW, 403));
+    }
+
+    @ParameterizedTest
+    @MethodSource("matrix")
+    void permissionMatrix(HttpMethod method, String path, String perm, int expected) throws Exception {
+        when(taskManagementUseCase.search(any(), any())).thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
+        when(taskHistoryQueryUseCase.search(any(), any())).thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
+        when(companyPgpKeyConfigUseCase.list()).thenReturn(List.of());
+
+        mockMvc.perform(request(method, path).with(token(UUID.randomUUID().toString(), perm)))
+                .andExpect(status().is(expected));
+    }
+
+    @Test
+    void noTokenReturns401WithApiResponseBody() throws Exception {
+        mockMvc.perform(request(GET, "/api/tasks/search"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.status").value(401));
+    }
+
+    @Test
+    void forbiddenBodyIs403ApiResponse() throws Exception {
+        mockMvc.perform(request(DELETE, "/api/tasks/" + ID)
+                        .with(token(UUID.randomUUID().toString(), TASK_VIEW)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.status").value(403))
+                .andExpect(jsonPath("$.message").value("Không có quyền truy cập"));
+    }
+
+    @Test
+    void nonUuidSubjectReturns401() throws Exception {
+        Jwt jwt = Jwt.withTokenValue("t")
+                .header("alg", "ES256")
+                .subject("not-a-uuid")
+                .claim("perms", List.of(TASK_VIEW))
+                .build();
+        when(jwtDecoder.decode("t")).thenReturn(jwt);
+
+        mockMvc.perform(request(GET, "/api/tasks/search").header("Authorization", "Bearer t"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void unknownPathIsDenied() throws Exception {
+        mockMvc.perform(request(GET, "/api/whatever")
+                        .with(token(UUID.randomUUID().toString(), JobPermissions.ALL.toArray(String[]::new))))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void actuatorHealthIsPublic() throws Exception {
+        // Không có endpoint actuator trong slice test => 404 (không phải 401/403) chứng minh security cho qua.
+        mockMvc.perform(request(GET, "/actuator/health")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void apiDocsDeniedOutsideLocalProfile() throws Exception {
+        mockMvc.perform(request(GET, "/v3/api-docs")).andExpect(status().isUnauthorized());
+    }
+
+    private static RequestPostProcessor token(String subject, String... perms) {
+        List<GrantedAuthority> authorities = Stream.of(perms)
+                .filter(p -> p != null)
+                .<GrantedAuthority>map(SimpleGrantedAuthority::new)
+                .toList();
+        return jwt().jwt(j -> j.subject(subject)).authorities(authorities);
+    }
+
+    @WebMvcTest(TaskController.class)
+    @Import({SecurityConfig.class, GlobalExceptionHandler.class})
+    @ActiveProfiles("local")
+    static class LocalProfileApiDocsTest {
+
+        @Autowired
+        MockMvc mockMvc;
+
+        @MockitoBean
+        JwtDecoder jwtDecoder;
+
+        @MockitoBean
+        TaskManagementUseCase taskManagementUseCase;
+
+        @Test
+        void apiDocsNotBlockedBySecurityInLocalProfile() throws Exception {
+            // Không có springdoc trong slice => 404, nghĩa là security đã cho qua (không phải 401/403).
+            mockMvc.perform(request(GET, "/v3/api-docs")).andExpect(status().isNotFound());
+        }
+    }
+}
