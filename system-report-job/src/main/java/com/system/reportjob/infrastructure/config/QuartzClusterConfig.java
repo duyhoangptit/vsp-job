@@ -3,6 +3,7 @@ package com.system.reportjob.infrastructure.config;
 import java.util.List;
 
 import org.quartz.JobListener;
+import org.quartz.SchedulerListener;
 import org.quartz.TriggerListener;
 import org.quartz.spi.TriggerFiredBundle;
 import org.springframework.beans.factory.config.AutowireCapableBeanFactory;
@@ -41,13 +42,15 @@ public class QuartzClusterConfig {
     public SchedulerFactoryBeanCustomizer schedulerFactoryBeanCustomizer(
             AutowiringSpringBeanJobFactory jobFactory,
             List<JobListener> jobListeners,
-            List<TriggerListener> triggerListeners) {
+            List<TriggerListener> triggerListeners,
+            List<SchedulerListener> schedulerListeners) {
         return factory -> {
             factory.setJobFactory(jobFactory);
             factory.setOverwriteExistingJobs(true);
             factory.setWaitForJobsToCompleteOnShutdown(true);
             factory.setGlobalJobListeners(jobListeners.toArray(new JobListener[0]));
             factory.setGlobalTriggerListeners(triggerListeners.toArray(new TriggerListener[0]));
+            factory.setSchedulerListeners(schedulerListeners.toArray(new SchedulerListener[0]));
         };
     }
 }

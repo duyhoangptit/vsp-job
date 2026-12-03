@@ -20,7 +20,6 @@ import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.data.domain.PageRequest;
-import org.springframework.scheduling.quartz.SchedulerFactoryBean;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
@@ -73,9 +72,6 @@ class QuartzJobListenerTest {
 
     @Autowired
     Scheduler scheduler;
-
-    @Autowired
-    SchedulerFactoryBean schedulerFactoryBean;
 
     @Autowired
     AbandonedRunSweeper abandonedRunSweeper;
@@ -272,9 +268,9 @@ class QuartzJobListenerTest {
     }
 
     @Test
-    void startupSweepRunsBeforeTheSchedulerStarts() {
-        // Quét dòng RUNNING của instance này phải xong trước khi Quartz bắt đầu bắn trigger, nếu không
-        // một lần chạy vừa được bắn lúc khởi động (misfire/recovery) có thể bị đánh dấu ABANDONED nhầm.
-        assertThat(abandonedRunSweeper.getPhase()).isLessThan(schedulerFactoryBean.getPhase());
+    void startupSweeperIsRegisteredOnTheRealScheduler() throws Exception {
+        // Quét lúc khởi động chạy trong SchedulerListener.schedulerStarting(), tức trước khi Quartz bắn
+        // trigger đầu tiên (thứ tự thật được chứng minh ở AbandonedRunSweeperTest với scheduler thật).
+        assertThat(scheduler.getListenerManager().getSchedulerListeners()).contains(abandonedRunSweeper);
     }
 }

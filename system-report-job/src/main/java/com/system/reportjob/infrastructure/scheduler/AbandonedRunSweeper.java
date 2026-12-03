@@ -3,11 +3,13 @@ package com.system.reportjob.infrastructure.scheduler;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
+import org.quartz.listeners.SchedulerListenerSupport;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.context.SmartLifecycle;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -21,11 +23,15 @@ import lombok.extern.slf4j.Slf4j;
  *
  * <ul>
  *   <li>Lúc khởi động: mọi dòng {@code RUNNING} của chính instance Quartz này — process trước đã
- *       chết giữa chừng nên chúng không bao giờ được hoàn tất. Chạy như một {@link SmartLifecycle}
- *       có phase nhỏ hơn {@code SchedulerFactoryBean} để xong <em>trước</em> khi Quartz bắn trigger
- *       đầu tiên; nếu chạy sau (ví dụ ở {@code ApplicationReadyEvent}) thì một lần chạy vừa được bắn
- *       lúc khởi động (misfire/recovery) sẽ bị đánh dấu bỏ dở nhầm, và {@code finish} sau đó không ghi
- *       đè được.
+ *       chết giữa chừng nên chúng không bao giờ được hoàn tất. Chạy trong
+ *       {@link #schedulerStarting()} — Quartz gọi callback này trong {@code QuartzScheduler.start()}
+ *       <em>trước</em> khi mở thread bắn trigger ({@code togglePause(false)}), nên không lần chạy nào
+ *       của process này kịp ghi dòng RUNNING trước câu UPDATE. Nếu quét muộn hơn (ví dụ ở
+ *       {@code ApplicationReadyEvent}, hay SmartLifecycle — phase không có tác dụng vì bean phụ thuộc
+ *       {@code Scheduler} được start sau chính scheduler) thì một lần chạy vừa được bắn lúc khởi động
+ *       (misfire/recovery) sẽ bị đánh dấu bỏ dở nhầm, và {@code finish} sau đó không ghi đè được. Chỉ
+ *       quét một lần mỗi process (bỏ qua lần start lại sau {@code standby()}). Đăng ký làm scheduler
+ *       listener trong {@code QuartzClusterConfig}.
  *   <li>Định kỳ ({@code app.history.sweep-interval}): dòng {@code RUNNING} bắt đầu trước
  *       {@code now - app.history.abandon-after}, bất kể instance (instance đó có thể đã biến mất khỏi
  *       cluster). Câu UPDATE chỉ đụng dòng còn {@code RUNNING} nên chạy đồng thời trên nhiều node vẫn
@@ -35,17 +41,19 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Component
 @EnableScheduling
-public class AbandonedRunSweeper implements SmartLifecycle {
+public class AbandonedRunSweeper extends SchedulerListenerSupport {
 
     private final TaskExecutionHistoryRepositoryPort historyRepositoryPort;
-    private final Scheduler scheduler;
+    // Lazy: bean này được truyền vào chính SchedulerFactoryBean (listener), nên không được phụ thuộc
+    // Scheduler lúc khởi tạo; tới schedulerStarting() thì Scheduler chắc chắn đã có.
+    private final ObjectProvider<Scheduler> scheduler;
     private final Clock clock;
     private final Duration abandonAfter;
-    private volatile boolean running;
+    private final AtomicBoolean startupSwept = new AtomicBoolean();
 
     public AbandonedRunSweeper(
             TaskExecutionHistoryRepositoryPort historyRepositoryPort,
-            Scheduler scheduler,
+            ObjectProvider<Scheduler> scheduler,
             Clock clock,
             @Value("${app.history.abandon-after:6h}") Duration abandonAfter) {
         this.historyRepositoryPort = historyRepositoryPort;
@@ -54,12 +62,14 @@ public class AbandonedRunSweeper implements SmartLifecycle {
         this.abandonAfter = abandonAfter;
     }
 
-    /** Quét dòng RUNNING của instance này; lỗi chỉ log để không chặn khởi động. */
+    /** Quét dòng RUNNING của instance này, một lần mỗi process; lỗi chỉ log để không chặn khởi động. */
     @Override
-    public void start() {
-        running = true;
+    public void schedulerStarting() {
+        if (!startupSwept.compareAndSet(false, true)) {
+            return;
+        }
         try {
-            String instanceId = scheduler.getSchedulerInstanceId();
+            String instanceId = scheduler.getObject().getSchedulerInstanceId();
             int abandoned = historyRepositoryPort.abandonRunning(instanceId, clock.instant());
             if (abandoned > 0) {
                 log.warn("Đánh dấu ABANDONED {} lần chạy dở của instance {}", abandoned, instanceId);
@@ -80,21 +90,5 @@ public class AbandonedRunSweeper implements SmartLifecycle {
         } catch (RuntimeException e) {
             log.error("Không quét được lần chạy quá hạn", e);
         }
-    }
-
-    @Override
-    public void stop() {
-        running = false;
-    }
-
-    @Override
-    public boolean isRunning() {
-        return running;
-    }
-
-    /** Ngay trước {@code SchedulerFactoryBean} (phase mặc định {@link SmartLifecycle#DEFAULT_PHASE}). */
-    @Override
-    public int getPhase() {
-        return SmartLifecycle.DEFAULT_PHASE - 1;
     }
 }
