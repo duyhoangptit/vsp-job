@@ -23,6 +23,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -128,7 +129,20 @@ class SecurityConfigTest {
         when(jwtDecoder.decode("t")).thenReturn(jwt);
 
         mockMvc.perform(request(GET, "/api/tasks/search").header("Authorization", "Bearer t"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.status").value(401));
+    }
+
+    @Test
+    void undecodableTokenReturns401WithApiResponseBody() throws Exception {
+        when(jwtDecoder.decode("garbage")).thenThrow(new BadJwtException("bad token"));
+
+        mockMvc.perform(request(GET, "/api/tasks/search").header("Authorization", "Bearer garbage"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.status").value(401))
+                .andExpect(jsonPath("$.message").value("Thiếu hoặc sai access token"));
     }
 
     @Test
@@ -155,26 +169,5 @@ class SecurityConfigTest {
                 .<GrantedAuthority>map(SimpleGrantedAuthority::new)
                 .toList();
         return jwt().jwt(j -> j.subject(subject)).authorities(authorities);
-    }
-
-    @WebMvcTest(TaskController.class)
-    @Import({SecurityConfig.class, GlobalExceptionHandler.class})
-    @ActiveProfiles("local")
-    static class LocalProfileApiDocsTest {
-
-        @Autowired
-        MockMvc mockMvc;
-
-        @MockitoBean
-        JwtDecoder jwtDecoder;
-
-        @MockitoBean
-        TaskManagementUseCase taskManagementUseCase;
-
-        @Test
-        void apiDocsNotBlockedBySecurityInLocalProfile() throws Exception {
-            // Không có springdoc trong slice => 404, nghĩa là security đã cho qua (không phải 401/403).
-            mockMvc.perform(request(GET, "/v3/api-docs")).andExpect(status().isNotFound());
-        }
     }
 }

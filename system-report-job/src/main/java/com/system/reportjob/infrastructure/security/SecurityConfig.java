@@ -120,7 +120,10 @@ public class SecurityConfig {
                             .anyRequest()
                             .denyAll();
                 })
-                .oauth2ResourceServer(o -> o.jwt(j -> j.jwtAuthenticationConverter(jwtAuthenticationConverter())));
+                .oauth2ResourceServer(o -> o.authenticationEntryPoint(
+                                (req, res, ex) -> writeError(res, 401, "Thiếu hoặc sai access token"))
+                        .accessDeniedHandler((req, res, ex) -> writeError(res, 403, "Không có quyền truy cập"))
+                        .jwt(j -> j.jwtAuthenticationConverter(jwtAuthenticationConverter())));
         return http.build();
     }
 
