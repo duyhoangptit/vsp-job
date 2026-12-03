@@ -22,7 +22,8 @@ import lombok.extern.slf4j.Slf4j;
  * Đánh dấu {@code ABANDONED} các dòng lịch sử kẹt ở {@code RUNNING}:
  *
  * <ul>
- *   <li>Lúc khởi động: mọi dòng {@code RUNNING} của chính instance Quartz này — process trước đã
+ *   <li>Lúc khởi động: mọi dòng {@code RUNNING} của chính instance này (id theo {@link RunInstanceId}:
+ *       instance id Quartz khi cluster, hostname khi không cluster) — process trước đã
  *       chết giữa chừng nên chúng không bao giờ được hoàn tất. Chạy trong
  *       {@link #schedulerStarting()} — Quartz gọi callback này trong {@code QuartzScheduler.start()}
  *       <em>trước</em> khi mở thread bắn trigger ({@code togglePause(false)}), nên không lần chạy nào
@@ -47,6 +48,7 @@ public class AbandonedRunSweeper extends SchedulerListenerSupport {
     // Lazy: bean này được truyền vào chính SchedulerFactoryBean (listener), nên không được phụ thuộc
     // Scheduler lúc khởi tạo; tới schedulerStarting() thì Scheduler chắc chắn đã có.
     private final ObjectProvider<Scheduler> scheduler;
+    private final RunInstanceId runInstanceId;
     private final Clock clock;
     private final Duration abandonAfter;
     private final AtomicBoolean startupSwept = new AtomicBoolean();
@@ -54,10 +56,12 @@ public class AbandonedRunSweeper extends SchedulerListenerSupport {
     public AbandonedRunSweeper(
             TaskExecutionHistoryRepositoryPort historyRepositoryPort,
             ObjectProvider<Scheduler> scheduler,
+            RunInstanceId runInstanceId,
             Clock clock,
             @Value("${app.history.abandon-after:6h}") Duration abandonAfter) {
         this.historyRepositoryPort = historyRepositoryPort;
         this.scheduler = scheduler;
+        this.runInstanceId = runInstanceId;
         this.clock = clock;
         this.abandonAfter = abandonAfter;
     }
@@ -69,7 +73,7 @@ public class AbandonedRunSweeper extends SchedulerListenerSupport {
             return;
         }
         try {
-            String instanceId = scheduler.getObject().getSchedulerInstanceId();
+            String instanceId = runInstanceId.resolve(scheduler.getObject());
             int abandoned = historyRepositoryPort.abandonRunning(instanceId, clock.instant());
             if (abandoned > 0) {
                 log.warn("Đánh dấu ABANDONED {} lần chạy dở của instance {}", abandoned, instanceId);

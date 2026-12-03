@@ -16,6 +16,7 @@ import com.system.reportjob.domain.model.JobResult;
 import com.system.reportjob.domain.model.TaskExecutionRecord;
 import com.system.reportjob.domain.model.TriggerSource;
 import com.system.reportjob.infrastructure.scheduler.JobDataKeys;
+import com.system.reportjob.infrastructure.scheduler.RunInstanceId;
 import com.system.reportjob.shared.common.ErrorDetails;
 import com.system.reportjob.usecase.ports.out.TaskExecutionHistoryRepositoryPort;
 
@@ -41,10 +42,13 @@ public class QuartzJobListener implements JobListener {
     private static final String REQUEST_ID_MDC_KEY = "requestId";
 
     private final TaskExecutionHistoryRepositoryPort historyRepositoryPort;
+    private final RunInstanceId runInstanceId;
     private final Clock clock;
 
-    public QuartzJobListener(TaskExecutionHistoryRepositoryPort historyRepositoryPort, Clock clock) {
+    public QuartzJobListener(
+            TaskExecutionHistoryRepositoryPort historyRepositoryPort, RunInstanceId runInstanceId, Clock clock) {
         this.historyRepositoryPort = historyRepositoryPort;
+        this.runInstanceId = runInstanceId;
         this.clock = clock;
     }
 
@@ -113,13 +117,17 @@ public class QuartzJobListener implements JobListener {
                         null,
                         null);
             } else {
+                // jobException.getMessage() luôn là câu bọc của Quartz ("Job threw an unhandled
+                // exception...") -> dùng message của nguyên nhân gốc, rỗng thì lấy tên lớp.
+                Throwable root = ErrorDetails.rootCause(jobException);
+                String message = root.getMessage() == null ? root.getClass().getSimpleName() : root.getMessage();
                 historyRepositoryPort.finish(
                         id,
                         ExecutionStatus.FAILED,
                         clock.instant(),
-                        jobException.getMessage(),
+                        message,
                         null,
-                        ErrorDetails.rootCause(jobException).getClass().getName(),
+                        root.getClass().getName(),
                         ErrorDetails.stackTrace(jobException, ERROR_DETAIL_MAX_BYTES));
             }
         } catch (RuntimeException e) {
@@ -142,9 +150,9 @@ public class QuartzJobListener implements JobListener {
         return value == null ? null : UUID.fromString(value);
     }
 
-    private static String instanceId(JobExecutionContext context) {
+    private String instanceId(JobExecutionContext context) {
         try {
-            return context.getScheduler().getSchedulerInstanceId();
+            return runInstanceId.resolve(context.getScheduler());
         } catch (SchedulerException e) {
             throw new IllegalStateException("Không lấy được instance id của scheduler", e);
         }

@@ -51,7 +51,11 @@ class AbandonedRunSweeperTest {
         ObjectProvider<Scheduler> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(target);
         return new AbandonedRunSweeper(
-                historyRepositoryPort, provider, Clock.fixed(NOW, ZoneOffset.UTC), Duration.ofHours(6));
+                historyRepositoryPort,
+                provider,
+                new RunInstanceId("pod-a"),
+                Clock.fixed(NOW, ZoneOffset.UTC),
+                Duration.ofHours(6));
     }
 
     @Test
@@ -61,6 +65,15 @@ class AbandonedRunSweeperTest {
         sweeperFor(scheduler).schedulerStarting();
 
         verify(historyRepositoryPort).abandonRunning("node-1", NOW);
+    }
+
+    @Test
+    void nonClusteredStartupSweepUsesTheHostDerivedIdNotTheSharedQuartzId() throws Exception {
+        when(scheduler.getSchedulerInstanceId()).thenReturn("NON_CLUSTERED");
+
+        sweeperFor(scheduler).schedulerStarting();
+
+        verify(historyRepositoryPort).abandonRunning("pod-a", NOW);
     }
 
     @Test

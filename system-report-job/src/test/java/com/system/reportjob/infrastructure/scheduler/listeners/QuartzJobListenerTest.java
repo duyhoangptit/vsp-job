@@ -38,6 +38,7 @@ import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerSource;
 import com.system.reportjob.infrastructure.scheduler.AbandonedRunSweeper;
 import com.system.reportjob.infrastructure.scheduler.QuartzSchedulerGatewayAdapter;
+import com.system.reportjob.infrastructure.scheduler.RunInstanceId;
 import com.system.reportjob.usecase.ports.in.ExecuteScheduledJobUseCase;
 import com.system.reportjob.usecase.ports.out.JobDefinitionRepositoryPort;
 import com.system.reportjob.usecase.ports.out.TaskExecutionHistoryRepositoryPort;
@@ -75,6 +76,9 @@ class QuartzJobListenerTest {
 
     @Autowired
     AbandonedRunSweeper abandonedRunSweeper;
+
+    @Autowired
+    RunInstanceId runInstanceId;
 
     @MockitoBean
     ExecuteScheduledJobUseCase executeScheduledJobUseCase;
@@ -196,7 +200,10 @@ class QuartzJobListenerTest {
         assertThat(running.triggerSource()).isEqualTo(TriggerSource.SCHEDULED);
         assertThat(running.triggeredBy()).isNull();
         assertThat(running.requestId()).isNotNull();
-        assertThat(running.instanceId()).isEqualTo(scheduler.getSchedulerInstanceId());
+        // test chạy non-clustered: Quartz trả "NON_CLUSTERED" cho mọi process -> ghi id theo host
+        assertThat(scheduler.getSchedulerInstanceId()).isEqualTo("NON_CLUSTERED");
+        assertThat(running.instanceId()).isEqualTo(runInstanceId.resolve(scheduler));
+        assertThat(running.instanceId()).isNotEqualTo("NON_CLUSTERED");
         assertThat(running.taskId()).isEqualTo(task.id());
 
         release.countDown();
@@ -248,7 +255,24 @@ class QuartzJobListenerTest {
             assertThat(record.endTime()).isNotNull();
             assertThat(record.errorType()).isEqualTo("java.net.ConnectException");
             assertThat(record.errorDetail()).contains("ConnectException");
-            assertThat(record.message()).contains("gọi API thất bại");
+            // message là của nguyên nhân gốc, không phải câu bọc "Job threw an unhandled exception" của Quartz
+            assertThat(record.message()).isEqualTo("Connection refused");
+        });
+    }
+
+    @Test
+    void failedRunWithoutRootMessageRecordsRootExceptionSimpleName() {
+        ScheduledTask task = sample("listener-failed-null-message");
+        doThrow(new IllegalStateException("bọc ngoài", new NullPointerException()))
+                .when(executeScheduledJobUseCase)
+                .execute(task.id());
+
+        adapter.scheduleTask(task);
+
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            TaskExecutionRecord record = onlyRecordOf(task);
+            assertThat(record.status()).isEqualTo(ExecutionStatus.FAILED);
+            assertThat(record.message()).isEqualTo("NullPointerException");
         });
     }
 
