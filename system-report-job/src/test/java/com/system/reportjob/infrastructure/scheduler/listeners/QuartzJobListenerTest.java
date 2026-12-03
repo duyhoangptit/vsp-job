@@ -3,10 +3,11 @@ package com.system.reportjob.infrastructure.scheduler.listeners;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -24,6 +25,7 @@ import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 import com.system.reportjob.domain.model.JobDefinition;
+import com.system.reportjob.domain.model.JobResult;
 import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TaskExecutionRecord;
@@ -80,7 +82,7 @@ class QuartzJobListenerTest {
     @Test
     void recordsSuccessfulExecution() {
         ScheduledTask task = sample("listener-success");
-        doNothing().when(executeScheduledJobUseCase).execute(task.id());
+        when(executeScheduledJobUseCase.execute(task.id())).thenReturn(JobResult.succeeded(Map.of()));
 
         adapter.scheduleTask(task);
 

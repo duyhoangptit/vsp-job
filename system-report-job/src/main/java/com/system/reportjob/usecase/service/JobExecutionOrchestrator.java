@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import com.system.reportjob.domain.exception.JobDefinitionNotFoundException;
 import com.system.reportjob.domain.exception.TaskNotFoundException;
 import com.system.reportjob.domain.model.JobDefinition;
+import com.system.reportjob.domain.model.JobResult;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.usecase.ports.in.ExecuteScheduledJobUseCase;
 import com.system.reportjob.usecase.ports.out.JobActionExecutorPort;
@@ -30,11 +31,11 @@ public class JobExecutionOrchestrator implements ExecuteScheduledJobUseCase {
     }
 
     @Override
-    public void execute(UUID taskId) {
+    public JobResult execute(UUID taskId) {
         ScheduledTask task = taskRepositoryPort.findById(taskId).orElseThrow(() -> new TaskNotFoundException(taskId));
         JobDefinition definition = jobDefinitionRepositoryPort
                 .findById(task.jobDefinitionId())
                 .orElseThrow(() -> new JobDefinitionNotFoundException(task.jobDefinitionId()));
-        jobActionExecutorPort.execute(definition);
+        return jobActionExecutorPort.execute(definition);
     }
 }

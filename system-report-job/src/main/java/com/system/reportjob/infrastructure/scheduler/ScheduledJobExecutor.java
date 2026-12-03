@@ -19,6 +19,6 @@ public class ScheduledJobExecutor extends QuartzJobBean {
     @Override
     protected void executeInternal(JobExecutionContext context) throws JobExecutionException {
         UUID taskId = UUID.fromString(context.getMergedJobDataMap().getString("taskId"));
-        executeScheduledJobUseCase.execute(taskId);
+        context.setResult(executeScheduledJobUseCase.execute(taskId));
     }
 }

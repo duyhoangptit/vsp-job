@@ -4,9 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withServerError;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 import java.time.Duration;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
@@ -23,6 +25,7 @@ import org.springframework.web.client.RestClient;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.system.reportjob.domain.model.JobDefinition;
+import com.system.reportjob.domain.model.JobResult;
 import com.system.reportjob.infrastructure.jobactions.batch.httpbatch.HttpCallJobAction;
 
 class HttpCallJobActionTest {
@@ -48,6 +51,38 @@ class HttpCallJobActionTest {
         newAction(builder).execute(definition);
 
         server.verify();
+    }
+
+    @Test
+    void summaryHasStatusMethodHostAndBytesButNoBody() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("https://api.example.vn/path?q=1"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"secret\":\"x\"}", MediaType.APPLICATION_JSON));
+        JobDefinition definition = new JobDefinition(
+                UUID.randomUUID(),
+                "HTTP_CALL",
+                "{\"url\":\"https://api.example.vn/path?q=1\",\"method\":\"GET\"}",
+                null);
+
+        JobResult result = newAction(builder).execute(definition);
+
+        assertThat(result.outcome()).isEqualTo(JobResult.Outcome.SUCCEEDED);
+        assertThat(result.summary())
+                .isEqualTo(Map.of("httpStatus", 200, "method", "GET", "host", "api.example.vn", "responseBytes", 14));
+        assertThat(result.summary().toString()).doesNotContain("secret");
+    }
+
+    @Test
+    void nonSuccessStatusThrows() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        server.expect(requestTo("http://example.test/boom")).andRespond(withServerError());
+        JobDefinition definition = new JobDefinition(
+                UUID.randomUUID(), "HTTP_CALL", "{\"url\":\"http://example.test/boom\",\"method\":\"GET\"}", null);
+
+        assertThatThrownBy(() -> newAction(builder).execute(definition)).isInstanceOf(IllegalStateException.class);
     }
 
     @Test

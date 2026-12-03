@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import com.system.reportjob.domain.exception.BusinessException;
 import com.system.reportjob.domain.model.JobDefinition;
+import com.system.reportjob.domain.model.JobResult;
 
 class JobActionRegistryTest {
 
@@ -24,16 +26,19 @@ class JobActionRegistryTest {
             }
 
             @Override
-            public void execute(JobDefinition definition) {
+            public JobResult execute(JobDefinition definition) {
                 executed.set(definition);
+                return JobResult.succeeded(Map.of("k", "v"));
             }
         };
         JobActionRegistry registry = new JobActionRegistry(List.of(echoAction));
         JobDefinition definition = new JobDefinition(UUID.randomUUID(), "ECHO", "{}", null);
 
-        registry.execute(definition);
+        JobResult result = registry.execute(definition);
 
         assertThat(executed.get()).isEqualTo(definition);
+        assertThat(result.outcome()).isEqualTo(JobResult.Outcome.SUCCEEDED);
+        assertThat(result.summary()).containsEntry("k", "v");
     }
 
     @Test
