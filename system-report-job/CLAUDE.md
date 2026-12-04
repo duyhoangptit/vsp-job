@@ -151,6 +151,18 @@ Ops screen: `GET /api/tasks/search` (`keyword`, `state`) and `GET /api/tasks/{id
   rolling update never abandons an old pod's live run; runs of a pod that vanished are caught by the
   periodic `app.history.abandon-after` sweep.
 
+## Quartz writes and transactions
+
+The job store is Spring's `LocalDataSourceJobStore` (a `JobStoreCMT`), so Quartz's `TRIGGER_ACCESS`
+row lock (`SELECT … FOR UPDATE` on `QRTZ_LOCKS`) only lasts until commit when the call runs inside a
+Spring transaction. `QuartzSchedulerGatewayAdapter`'s write methods are therefore `@Transactional`, and
+`acquireTriggersWithinLock: true` makes the scheduler thread wait for that commit instead of sleeping
+for `idleWaitTime`. Without both, a pause racing a fire is silently lost, or trigger-now fires up to
+30s late (`QuartzSchedulerGatewayAdapterTest.pauseHoldsTriggerAccessLockUntilCommit` /
+`triggerNowFiresPromptly`). **Never wrap callers of the adapter (use cases, controllers) in a
+transaction:** the adapter would join it and hold the lock through the JPA work, stalling every
+node's scheduler. Quartz and JPA writes commit separately on purpose.
+
 ## Running locally for the console
 
 ```bash

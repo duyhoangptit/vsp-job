@@ -4,22 +4,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.verify;
 
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
 import org.quartz.JobDataMap;
 import org.quartz.JobExecutionContext;
+import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.impl.matchers.KeyMatcher;
 import org.quartz.listeners.JobListenerSupport;
+import org.quartz.listeners.SchedulerListenerSupport;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -50,6 +56,9 @@ class QuartzSchedulerGatewayAdapterTest {
 
     @Autowired
     Scheduler scheduler;
+
+    @Autowired
+    DataSource dataSource;
 
     @MockitoBean
     ExecuteScheduledJobUseCase executeScheduledJobUseCase;
@@ -179,5 +188,81 @@ class QuartzSchedulerGatewayAdapterTest {
 
         assertThat(times.previous()).isNull();
         assertThat(times.next()).isNull();
+    }
+
+    // Hồi quy: LocalDataSourceJobStore là JobStoreCMT, khoá TRIGGER_ACCESS (SELECT ... FOR UPDATE trên
+    // QRTZ_LOCKS) chỉ giữ được tới lúc commit khi thao tác chạy trong transaction Spring. Không có
+    // transaction thì khoá nhả ngay và một lần bắn trigger song song ghi đè PAUSED -> lệnh tạm dừng bị mất.
+    @Test
+    void pauseHoldsTriggerAccessLockUntilCommit() throws Exception {
+        ScheduledTask task = new ScheduledTask(
+                UUID.randomUUID(),
+                "lock-task",
+                "test",
+                UUID.randomUUID(),
+                new TriggerDefinition.Cron("0 0 1 * * ?"),
+                "UTC",
+                1,
+                null);
+        adapter.scheduleTask(task);
+        AtomicReference<Boolean> inTransaction = new AtomicReference<>();
+        AtomicReference<String> lockProbe = new AtomicReference<>();
+        String schedName = scheduler.getSchedulerName();
+        SchedulerListenerSupport probe = new SchedulerListenerSupport() {
+            @Override
+            public void jobPaused(JobKey jobKey) {
+                // Quartz gọi listener trên thread gọi pauseJob, sau khi JobStore ghi nhưng trước commit.
+                inTransaction.set(TransactionSynchronizationManager.isActualTransactionActive());
+                lockProbe.set(probeTriggerAccessLock(schedName));
+            }
+        };
+        scheduler.getListenerManager().addSchedulerListener(probe);
+        try {
+            adapter.pauseTask(task.id());
+        } finally {
+            scheduler.getListenerManager().removeSchedulerListener(probe);
+        }
+
+        assertThat(inTransaction.get()).isTrue();
+        assertThat(lockProbe.get()).isEqualTo("LOCKED");
+        assertThat(adapter.getTriggerState(task.id())).isEqualTo(TriggerState.PAUSED);
+    }
+
+    @Test
+    void triggerNowFiresPromptly() {
+        ScheduledTask task = new ScheduledTask(
+                UUID.randomUUID(),
+                "manual-task",
+                "test",
+                UUID.randomUUID(),
+                new TriggerDefinition.Cron("0 0 1 * * ?"),
+                "UTC",
+                1,
+                null);
+        adapter.scheduleTask(task);
+
+        adapter.triggerNow(task.id(), UUID.randomUUID());
+
+        // Thread scheduler phải chờ transaction commit (acquireTriggersWithinLock), không ngủ tới idleWaitTime 30s.
+        await().atMost(Duration.ofSeconds(2))
+                .untilAsserted(() -> verify(executeScheduledJobUseCase).execute(task.id()));
+    }
+
+    private String probeTriggerAccessLock(String schedName) {
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            try (var ps = other.prepareStatement(
+                    "select 1 from qrtz_locks where sched_name = ? and lock_name = 'TRIGGER_ACCESS' for update nowait")) {
+                ps.setString(1, schedName);
+                ps.executeQuery().close();
+                return "FREE";
+            } catch (SQLException e) {
+                return "55P03".equals(e.getSQLState()) ? "LOCKED" : "ERROR " + e.getSQLState();
+            } finally {
+                other.rollback();
+            }
+        } catch (SQLException e) {
+            return "ERROR " + e.getSQLState();
+        }
     }
 }
