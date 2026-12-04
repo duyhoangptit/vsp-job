@@ -7,21 +7,26 @@ import org.springframework.data.domain.Pageable;
 import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TaskDetail;
+import com.system.reportjob.domain.model.TaskOverview;
+import com.system.reportjob.domain.model.TriggerState;
 
 public interface TaskManagementUseCase {
     ScheduledTask create(CreateTaskCommand command);
 
     void start(UUID taskId);
 
-    void pause(UUID taskId);
+    /** Tạm dừng task; ghi lại {@code actorId} là người tạm dừng. */
+    void pause(UUID taskId, UUID actorId);
 
-    void resume(UUID taskId);
+    /** Tiếp tục task; xoá thông tin người tạm dừng. */
+    void resume(UUID taskId, UUID actorId);
 
     /**
      * Kích hoạt job của task này chạy ngay lập tức (một lần), không cần đợi lịch cron/interval —
-     * hữu ích để test. Task phải đã được {@link #start} trước đó.
+     * hữu ích để test. Task phải đã được {@link #start} trước đó. {@code actorId} là người bấm, ghi vào
+     * lịch sử lần chạy.
      */
-    void triggerNow(UUID taskId);
+    void triggerNow(UUID taskId, UUID actorId);
 
     void delete(UUID taskId);
 
@@ -30,4 +35,9 @@ public interface TaskManagementUseCase {
     PageResult<ScheduledTask> search(String keyword, Pageable pageable);
 
     TaskDetail getDetail(UUID taskId);
+
+    /** Tìm task kèm trạng thái Quartz, giờ chạy, người tạm dừng và lần chạy cuối; {@code state} null = mọi trạng thái. */
+    PageResult<TaskOverview> searchOverview(String keyword, TriggerState state, Pageable pageable);
+
+    TaskOverview getOverview(UUID taskId);
 }

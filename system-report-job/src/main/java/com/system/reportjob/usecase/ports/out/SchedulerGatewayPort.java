@@ -2,6 +2,7 @@ package com.system.reportjob.usecase.ports.out;
 
 import java.util.UUID;
 
+import com.system.reportjob.domain.model.FireTimes;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TriggerState;
 
@@ -17,9 +18,12 @@ public interface SchedulerGatewayPort {
     /**
      * Yêu cầu Quartz thực thi job của task này ngay lập tức, một lần, mà không ảnh hưởng tới lịch
      * chạy định kỳ hiện có. Task phải đã được {@link #scheduleTask} trước đó (job phải tồn tại
-     * trong Quartz).
+     * trong Quartz). Lần chạy được ghi lịch sử với nguồn {@code MANUAL} và người bấm {@code actorId}.
      */
-    void triggerNow(UUID taskId);
+    void triggerNow(UUID taskId, UUID actorId);
 
     TriggerState getTriggerState(UUID taskId);
+
+    /** Lần bắn trước/sau của task; cả hai null nếu task chưa lên lịch. */
+    FireTimes getFireTimes(UUID taskId);
 }

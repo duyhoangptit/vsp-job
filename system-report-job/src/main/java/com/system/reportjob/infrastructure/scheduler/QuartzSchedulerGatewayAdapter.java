@@ -1,21 +1,33 @@
 package com.system.reportjob.infrastructure.scheduler;
 
+import java.time.Instant;
+import java.util.Date;
 import java.util.Set;
 import java.util.UUID;
 
 import org.quartz.JobBuilder;
+import org.quartz.JobDataMap;
 import org.quartz.JobDetail;
 import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
 import org.quartz.Trigger;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.system.reportjob.domain.exception.TaskNotScheduledException;
+import com.system.reportjob.domain.model.FireTimes;
 import com.system.reportjob.domain.model.ScheduledTask;
+import com.system.reportjob.domain.model.TriggerSource;
 import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.usecase.ports.out.SchedulerGatewayPort;
 
+/**
+ * Mọi thao tác ghi vào Quartz chạy trong transaction Spring: JobStore là {@code LocalDataSourceJobStore}
+ * (JobStoreCMT), nên khoá hàng {@code QRTZ_LOCKS} chỉ được giữ tới lúc commit khi có transaction bao ngoài.
+ * Gọi ngoài transaction thì connection autocommit nhả khoá ngay, và một lần bắn trigger chạy song song
+ * có thể ghi đè PAUSED về WAITING (lệnh tạm dừng bị mất).
+ */
 @Component
 public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
 
@@ -28,6 +40,7 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     }
 
     @Override
+    @Transactional
     public void scheduleTask(ScheduledTask task) {
         JobDetail jobDetail = JobBuilder.newJob(ScheduledJobExecutor.class)
                 .withIdentity(QuartzIdentifiers.jobKey(task.id()))
@@ -44,6 +57,7 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     }
 
     @Override
+    @Transactional
     public void unscheduleTask(UUID taskId) {
         try {
             scheduler.deleteJob(QuartzIdentifiers.jobKey(taskId));
@@ -53,6 +67,7 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     }
 
     @Override
+    @Transactional
     public void pauseTask(UUID taskId) {
         try {
             scheduler.pauseJob(QuartzIdentifiers.jobKey(taskId));
@@ -62,6 +77,7 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     }
 
     @Override
+    @Transactional
     public void resumeTask(UUID taskId) {
         try {
             scheduler.resumeJob(QuartzIdentifiers.jobKey(taskId));
@@ -71,13 +87,20 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     }
 
     @Override
-    public void triggerNow(UUID taskId) {
+    @Transactional
+    public void triggerNow(UUID taskId, UUID actorId) {
         JobKey jobKey = QuartzIdentifiers.jobKey(taskId);
+        // Dữ liệu gắn vào trigger một lần (không vào JobDetail) để chỉ lần chạy này mang nguồn MANUAL
+        JobDataMap triggerData = new JobDataMap();
+        triggerData.put(JobDataKeys.TRIGGER_SOURCE, TriggerSource.MANUAL.name());
+        if (actorId != null) {
+            triggerData.put(JobDataKeys.TRIGGERED_BY, actorId.toString());
+        }
         try {
             if (!scheduler.checkExists(jobKey)) {
                 throw new TaskNotScheduledException(taskId);
             }
-            scheduler.triggerJob(jobKey);
+            scheduler.triggerJob(jobKey, triggerData);
         } catch (SchedulerException e) {
             throw new IllegalStateException("Không thể trigger ngay task " + taskId, e);
         }
@@ -97,6 +120,26 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
         } catch (SchedulerException e) {
             throw new IllegalStateException("Không thể lấy trạng thái task " + taskId, e);
         }
+    }
+
+    @Override
+    public FireTimes getFireTimes(UUID taskId) {
+        try {
+            JobKey jobKey = QuartzIdentifiers.jobKey(taskId);
+            if (!scheduler.checkExists(jobKey)) {
+                return FireTimes.none();
+            }
+            for (Trigger trigger : scheduler.getTriggersOfJob(jobKey)) {
+                return new FireTimes(toInstant(trigger.getPreviousFireTime()), toInstant(trigger.getNextFireTime()));
+            }
+            return FireTimes.none();
+        } catch (SchedulerException e) {
+            throw new IllegalStateException("Không thể lấy giờ chạy của task " + taskId, e);
+        }
+    }
+
+    private static Instant toInstant(Date date) {
+        return date == null ? null : date.toInstant();
     }
 
     private TriggerState mapState(Trigger.TriggerState state) {

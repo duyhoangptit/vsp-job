@@ -29,6 +29,7 @@ import org.springframework.core.task.support.TaskExecutorAdapter;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.system.reportjob.domain.model.JobDefinition;
+import com.system.reportjob.domain.model.JobResult;
 import com.system.reportjob.usecase.ports.in.DecryptCompanyFileUseCase;
 import com.system.reportjob.usecase.ports.in.HolidayQueryUseCase;
 
@@ -76,6 +77,21 @@ class PayrollJobActionTest {
     }
 
     @Test
+    void notPayDayReturnsSkippedWithReason() {
+        HolidayQueryUseCase holidayQueryUseCase = mock(HolidayQueryUseCase.class);
+        LocalDate target = LocalDate.now().plusDays(1);
+        when(holidayQueryUseCase.getNextWorkingDay(any(), any(), any())).thenReturn(target);
+        PayrollJobAction action = newAction(mock(JobOperator.class), holidayQueryUseCase);
+        JobDefinition definition = new JobDefinition(UUID.randomUUID(), "BANK_SALARY_PAYROLL", EXPRESSION, null);
+
+        JobResult result = action.execute(definition);
+
+        assertThat(result.outcome()).isEqualTo(JobResult.Outcome.SKIPPED);
+        assertThat(result.message()).contains(LocalDate.now().toString()).contains(target.toString());
+        assertThat(result.summary()).isEmpty();
+    }
+
+    @Test
     void launchesTheBatchJobWhenTodayIsTheTargetPayDate() throws Exception {
         HolidayQueryUseCase holidayQueryUseCase = mock(HolidayQueryUseCase.class);
         when(holidayQueryUseCase.getNextWorkingDay(any(), any(), any())).thenReturn(LocalDate.now());
@@ -87,9 +103,11 @@ class PayrollJobActionTest {
         PayrollJobAction action = newAction(jobOperator, holidayQueryUseCase);
         JobDefinition definition = new JobDefinition(UUID.randomUUID(), "BANK_SALARY_PAYROLL", EXPRESSION, null);
 
-        action.execute(definition);
+        JobResult result = action.execute(definition);
 
         verify(jobOperator).start(eq(fptPayrollJob), any(JobParameters.class));
+        assertThat(result.outcome()).isEqualTo(JobResult.Outcome.SUCCEEDED);
+        assertThat(result.summary()).containsEntry("exitStatus", "COMPLETED");
     }
 
     @Test

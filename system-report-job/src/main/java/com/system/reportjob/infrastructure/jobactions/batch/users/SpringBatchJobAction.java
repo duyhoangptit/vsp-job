@@ -20,7 +20,9 @@ import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.stereotype.Component;
 
 import com.system.reportjob.domain.model.JobDefinition;
+import com.system.reportjob.domain.model.JobResult;
 import com.system.reportjob.infrastructure.jobactions.JobAction;
+import com.system.reportjob.infrastructure.jobactions.batch.BatchSummaries;
 
 @Component
 public class SpringBatchJobAction implements JobAction {
@@ -49,11 +51,11 @@ public class SpringBatchJobAction implements JobAction {
     }
 
     @Override
-    public void execute(JobDefinition definition) {
+    public JobResult execute(JobDefinition definition) {
         log.info("expression {}", definition.expression());
-        Future<Void> future = jobActionTaskExecutor.submit(() -> runJob(definition));
+        Future<JobResult> future = jobActionTaskExecutor.submit(() -> runJob(definition));
         try {
-            future.get(executionTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            return future.get(executionTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             String message = cause != null ? cause.getMessage() : e.getMessage();
@@ -70,7 +72,7 @@ public class SpringBatchJobAction implements JobAction {
         }
     }
 
-    private Void runJob(JobDefinition definition) throws Exception {
+    private JobResult runJob(JobDefinition definition) throws Exception {
         JobParameters jobParameters = new JobParametersBuilder()
                 .addString("jobDefinitionId", definition.id().toString())
                 .addLong("runAt", System.currentTimeMillis())
@@ -81,6 +83,6 @@ public class SpringBatchJobAction implements JobAction {
                     "EXPORT_USERS batch job kết thúc với trạng thái " + execution.getStatus() + ": " + definition.id());
         }
         log.info("EXPORT_USERS job {} hoàn tất, exitStatus={}", definition.id(), execution.getExitStatus());
-        return null;
+        return JobResult.succeeded(BatchSummaries.of(execution));
     }
 }

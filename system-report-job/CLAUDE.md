@@ -42,7 +42,7 @@ Testcontainers PostgreSQL, so those require Docker locally and in CI.
 
 Clean Architecture, three layers, one-directional dependency rule:
 `infrastructure → usecase → domain`. **`domain/` must never import Spring, JPA, or Quartz types** —
-it's plain Java records/enums. Package root: `com.corebanking.systemreportjob`.
+it's plain Java records/enums. Package root: `com.system.reportjob`.
 
 - **`domain/model`** — `ScheduledTask` (the "when"), `JobDefinition` (the "what", `jobType` +
   `expression` JSON), `TriggerDefinition` (sealed interface: `Cron` / `Simple` / `CalendarInterval`
@@ -92,6 +92,11 @@ Postgres via Flyway — **schema changes always go through `src/main/resources/d
 `QRTZ_*` tables (`V1__create_quartz_tables.sql`): `spring.quartz.jdbc.initialize-schema` is `never`
 so Quartz's own auto-init never runs — Flyway is the single source of truth for every table.
 
+**Deploy note for the release carrying V13:** V13 adds `task_execution_history.status` as
+`NOT NULL` without a default, so pods still running the previous version (which insert history rows
+without `status`) fail their inserts once V13 is applied. Deploy that release with the `Recreate`
+strategy (or a single replica), not a rolling update.
+
 ## Known deliberate design choices (vs. the legacy module)
 
 These read like they might be bugs/gaps but are intentional — see spec §8 before "fixing" them:
@@ -103,5 +108,69 @@ These read like they might be bugs/gaps but are intentional — see spec §8 bef
   sealed-interface case if a real custom-trigger need shows up.
 - `management.endpoints.web.exposure.include` is deliberately narrow (`health,info,prometheus`),
   not `*`.
-- Auth is out of scope here (assumed handled by a gateway/other service) — Swagger
-  `@SecurityRequirement` annotations are documentation only, not enforcement.
+- Security: stateless OAuth2 resource server (`infrastructure/security/SecurityConfig`) validating
+  ES256 JWTs from vsp-identity-service via JWKS. Authorities = the `perms` claim as-is; `sub` must
+  be a UUID and is the actor recorded for audits (`CurrentActor.id/has`). Authorization is by path +
+  method, unlisted paths are denied:
+
+  | Permission | Grants |
+  |---|---|
+  | `job.task.view` | `GET /api/tasks/**`, `GET /api/task-history/**` |
+  | `job.task.operate` | start, trigger-now, pause, resume |
+  | `job.task.manage` | create / delete task |
+  | `job.definition.manage` | job-definition write APIs; also reveals `jobDefinition.expression` in task detail (hidden = null otherwise) |
+  | `job.pgp_key.view` / `job.pgp_key.manage` | company PGP key config read / write |
+
+  `app.security.enabled=false` (env `APP_SECURITY_ENABLED`) disables auth: every caller gets every
+  `job.*` permission and actor `00000000-0000-0000-0000-000000000000`. It is only accepted with
+  profile `local` or `dev` — startup fails otherwise. Swagger/OpenAPI endpoints are open only on those profiles.
+
+## Execution history
+
+Each Quartz fire writes a `TaskExecutionRecord` row (`QuartzJobListener`): inserted as `RUNNING`,
+then completed to `SUCCEEDED` / `SKIPPED` / `FAILED` / `ABANDONED` (`ExecutionStatus`) with
+`triggerSource` (`SCHEDULED` / `MANUAL`) and `triggeredBy` (actor UUID for manual runs). A
+`JobAction` returns a `JobResult` (`succeeded(summary)` or `skipped(reason)`); its message and
+summary land in `message` / `resultSummary`, and failures fill `errorType` / `errorDetail`.
+`AbandonedRunSweeper` (Quartz SchedulerListener + `@Scheduled`) marks `RUNNING` rows left by a dead
+node or crash as `ABANDONED`. Read API: `GET /api/task-history/search` (filters `taskId`, `taskName`,
+`status`, `triggerSource`, ISO-8601 `from`/`to`) and `GET /api/task-history/{id}` (404 `execution.not_found`).
+Ops screen: `GET /api/tasks/search` (`keyword`, `state`) and `GET /api/tasks/{id}` return
+`TaskOverviewResponse` (trigger config, Quartz state, previous/next fire time, paused by/at, last run).
+
+- **HTTP_CALL errors never carry response bodies or URL path/query.** `HttpCallJobAction` rethrows
+  `RestClientResponseException` as `HttpCallFailedException("HTTP <status> từ <host>")` and other
+  `RestClientException`s as `"Lỗi gọi HTTP tới <host>: <ExceptionClass>"`, **without the cause** —
+  Spring's exceptions embed the body / full URL, and `errorDetail` (stack trace) is served to every
+  `job.task.view` user and logged by Quartz. Keep it that way when touching job actions.
+- `message` of a `FAILED` row is the root cause's message (its simple class name when null), not
+  Quartz's "Job threw an unhandled exception" wrapper.
+- `instanceId` comes from `RunInstanceId`: the Quartz instance id when clustered; when not clustered
+  (Quartz says `NON_CLUSTERED` for every process) the host name (`HOSTNAME`, else
+  `InetAddress.getLocalHost()`). The startup sweep abandons only rows of that id, so a new pod in a
+  rolling update never abandons an old pod's live run; runs of a pod that vanished are caught by the
+  periodic `app.history.abandon-after` sweep.
+
+## Quartz writes and transactions
+
+The job store is Spring's `LocalDataSourceJobStore` (a `JobStoreCMT`), so Quartz's `TRIGGER_ACCESS`
+row lock (`SELECT … FOR UPDATE` on `QRTZ_LOCKS`) only lasts until commit when the call runs inside a
+Spring transaction. `QuartzSchedulerGatewayAdapter`'s write methods are therefore `@Transactional`, and
+`acquireTriggersWithinLock: true` makes the scheduler thread wait for that commit instead of sleeping
+for `idleWaitTime`. Without both, a pause racing a fire is silently lost, or trigger-now fires up to
+30s late (`QuartzSchedulerGatewayAdapterTest.pauseHoldsTriggerAccessLockUntilCommit` /
+`triggerNowFiresPromptly`). **Never wrap callers of the adapter (use cases, controllers) in a
+transaction:** the adapter would join it and hold the lock through the JPA work, stalling every
+node's scheduler. Quartz and JPA writes commit separately on purpose.
+
+## Running locally for the console
+
+```bash
+SERVER_PORT=8089 APP_SECURITY_ENABLED=false mvn spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+Regenerate the OpenAPI JSON the frontend builds its client from (opt-in, needs Docker):
+
+```bash
+mvn test -Dtest=OpenApiDocumentationTest -Dopenapi.dump=$PWD/../docs/superpowers/specs/job-api-docs.json
+```

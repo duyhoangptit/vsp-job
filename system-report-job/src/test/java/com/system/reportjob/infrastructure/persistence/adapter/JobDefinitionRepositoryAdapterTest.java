@@ -58,4 +58,15 @@ class JobDefinitionRepositoryAdapterTest {
 
         assertThat(adapter.findById(saved.id())).isEmpty();
     }
+
+    @Test
+    void findAllByIdsReturnsExistingAndOmitsMissing() {
+        JobDefinition a = adapter.save(new JobDefinition(UUID.randomUUID(), "ECHO", "{}", null));
+        JobDefinition b = adapter.save(new JobDefinition(UUID.randomUUID(), "ECHO", "{}", null));
+        UUID missing = UUID.randomUUID();
+
+        assertThat(adapter.findAllByIds(java.util.List.of(a.id(), b.id(), missing)))
+                .containsOnlyKeys(a.id(), b.id())
+                .containsEntry(a.id(), a);
+    }
 }

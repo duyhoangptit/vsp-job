@@ -1,6 +1,8 @@
 package com.system.reportjob.infrastructure.jobactions.batch.httpbatch;
 
+import java.net.URI;
 import java.time.Duration;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -14,11 +16,16 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.task.AsyncTaskExecutor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.util.UriComponentsBuilder;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.system.reportjob.domain.model.JobDefinition;
+import com.system.reportjob.domain.model.JobResult;
 import com.system.reportjob.infrastructure.jobactions.JobAction;
 
 @Component
@@ -48,10 +55,10 @@ public class HttpCallJobAction implements JobAction {
     }
 
     @Override
-    public void execute(JobDefinition definition) {
-        Future<Void> future = jobActionTaskExecutor.submit(() -> callHttp(definition));
+    public JobResult execute(JobDefinition definition) {
+        Future<JobResult> future = jobActionTaskExecutor.submit(() -> callHttp(definition));
         try {
-            future.get(executionTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            return future.get(executionTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (ExecutionException e) {
             throw new IllegalStateException("HTTP_CALL job action thất bại: " + definition.id(), e.getCause());
         } catch (TimeoutException e) {
@@ -65,20 +72,48 @@ public class HttpCallJobAction implements JobAction {
         }
     }
 
-    private Void callHttp(JobDefinition definition) throws Exception {
+    private JobResult callHttp(JobDefinition definition) throws Exception {
         HttpCallExpression expression = objectMapper.readValue(definition.expression(), HttpCallExpression.class);
         HttpHeaders headers = new HttpHeaders();
         if (expression.headers() != null) {
             expression.headers().forEach(headers::set);
         }
-        String result = restClient
-                .method(HttpMethod.valueOf(expression.method()))
-                .uri(expression.url())
-                .headers(h -> h.addAll(headers))
-                .retrieve()
-                .body(String.class);
-        log.info("HTTP_CALL job {} result: {}", definition.id(), result);
-        return null;
+        URI uri = toUri(expression.url());
+        ResponseEntity<byte[]> response;
+        try {
+            response = restClient
+                    .method(HttpMethod.valueOf(expression.method()))
+                    .uri(uri)
+                    .headers(h -> h.addAll(headers))
+                    .retrieve()
+                    .toEntity(byte[].class);
+        } catch (RestClientResponseException e) {
+            // message của e chứa body phản hồi -> không bao giờ giữ e làm cause
+            throw new HttpCallFailedException("HTTP " + e.getStatusCode().value() + " từ " + uri.getHost());
+        } catch (RestClientException e) {
+            // ResourceAccessException & co. mang URL đầy đủ (path + query) -> chỉ giữ host và loại lỗi
+            throw new HttpCallFailedException(
+                    "Lỗi gọi HTTP tới " + uri.getHost() + ": " + e.getClass().getSimpleName());
+        }
+        byte[] body = response.getBody();
+        int bytes = body == null ? 0 : body.length;
+        int status = response.getStatusCode().value();
+        log.info("HTTP_CALL job {} status={} bytes={}", definition.id(), status, bytes);
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("httpStatus", status);
+        summary.put("method", expression.method());
+        summary.put("host", uri.getHost());
+        summary.put("responseBytes", bytes);
+        return JobResult.succeeded(summary);
+    }
+
+    /** URL hợp lệ dùng nguyên văn; URL có ký tự cần encode (ví dụ dấu cách) thì encode như trước. */
+    private static URI toUri(String url) {
+        try {
+            return URI.create(url);
+        } catch (IllegalArgumentException e) {
+            return UriComponentsBuilder.fromUriString(url).encode().build().toUri();
+        }
     }
 
     record HttpCallExpression(String url, String method, Map<String, String> headers) {}

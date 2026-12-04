@@ -1,10 +1,16 @@
 package com.system.reportjob.infrastructure.web.controller;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
+import java.time.Instant;
+import java.time.LocalTime;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -12,27 +18,51 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.system.reportjob.domain.exception.TaskNotFoundException;
+import com.system.reportjob.domain.model.ExecutionStatus;
+import com.system.reportjob.domain.model.FireTimes;
+import com.system.reportjob.domain.model.JobDefinition;
+import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.domain.model.ScheduledTask;
+import com.system.reportjob.domain.model.TaskExecutionRecord;
+import com.system.reportjob.domain.model.TaskOverview;
 import com.system.reportjob.domain.model.TriggerDefinition;
+import com.system.reportjob.domain.model.TriggerSource;
+import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.infrastructure.common.GlobalExceptionHandler;
+import com.system.reportjob.infrastructure.security.JobPermissions;
+import com.system.reportjob.infrastructure.security.SecurityConfig;
 import com.system.reportjob.presentation.controller.TaskController;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
 
 @WebMvcTest(TaskController.class)
-@Import(GlobalExceptionHandler.class)
+@Import({SecurityConfig.class, GlobalExceptionHandler.class})
 @ActiveProfiles("test")
 class TaskControllerTest {
 
     @Autowired
     MockMvc mockMvc;
 
+    static final UUID ACTOR = UUID.randomUUID();
+
+    @MockitoBean
+    JwtDecoder jwtDecoder;
+
     @MockitoBean
     TaskManagementUseCase taskManagementUseCase;
+
+    static RequestPostProcessor as(String... perms) {
+        SimpleGrantedAuthority[] authorities =
+                java.util.Arrays.stream(perms).map(SimpleGrantedAuthority::new).toArray(SimpleGrantedAuthority[]::new);
+        return jwt().jwt(j -> j.subject(ACTOR.toString())).authorities(authorities);
+    }
 
     @Test
     void createReturnsCreatedTask() throws Exception {
@@ -49,6 +79,7 @@ class TaskControllerTest {
         when(taskManagementUseCase.create(any())).thenReturn(task);
 
         mockMvc.perform(post("/api/tasks")
+                        .with(as(JobPermissions.TASK_MANAGE))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(
                                 """
@@ -62,25 +93,29 @@ class TaskControllerTest {
 
     @Test
     void startReturnsOk() throws Exception {
-        mockMvc.perform(post("/api/tasks/start/{id}", UUID.randomUUID())).andExpect(status().isOk());
+        mockMvc.perform(post("/api/tasks/start/{id}", UUID.randomUUID()).with(as(JobPermissions.TASK_OPERATE)))
+                .andExpect(status().isOk());
     }
 
     @Test
     void detailReturns404WhenTaskMissing() throws Exception {
         UUID taskId = UUID.randomUUID();
-        when(taskManagementUseCase.getDetail(taskId)).thenThrow(new TaskNotFoundException(taskId));
+        when(taskManagementUseCase.getOverview(taskId)).thenThrow(new TaskNotFoundException(taskId));
 
-        mockMvc.perform(get("/api/tasks/{id}", taskId)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/tasks/{id}", taskId).with(as(JobPermissions.TASK_VIEW)))
+                .andExpect(status().isNotFound());
     }
 
     @Test
     void pauseReturnsOk() throws Exception {
-        mockMvc.perform(put("/api/tasks/pause/{id}", UUID.randomUUID())).andExpect(status().isOk());
+        mockMvc.perform(put("/api/tasks/pause/{id}", UUID.randomUUID()).with(as(JobPermissions.TASK_OPERATE)))
+                .andExpect(status().isOk());
     }
 
     @Test
     void createReturns400WhenSimpleTriggerMissesInterval() throws Exception {
         mockMvc.perform(post("/api/tasks")
+                        .with(as(JobPermissions.TASK_MANAGE))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(
                                 """
@@ -96,6 +131,7 @@ class TaskControllerTest {
     @Test
     void createReturns400WhenCronTriggerMissesExpression() throws Exception {
         mockMvc.perform(post("/api/tasks")
+                        .with(as(JobPermissions.TASK_MANAGE))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(
                                 """
@@ -109,6 +145,7 @@ class TaskControllerTest {
     @Test
     void createReturns400WhenTriggerTypeUnknown() throws Exception {
         mockMvc.perform(post("/api/tasks")
+                        .with(as(JobPermissions.TASK_MANAGE))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(
                                 """
@@ -117,5 +154,146 @@ class TaskControllerTest {
                                         .formatted(UUID.randomUUID())))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("NOPE")));
+    }
+
+    @Test
+    void triggerNowPassesCurrentActor() throws Exception {
+        UUID taskId = UUID.randomUUID();
+
+        mockMvc.perform(post("/api/tasks/trigger-now/{id}", taskId).with(as(JobPermissions.TASK_OPERATE)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        verify(taskManagementUseCase).triggerNow(taskId, ACTOR);
+    }
+
+    @Test
+    void pausePassesActor() throws Exception {
+        UUID taskId = UUID.randomUUID();
+
+        mockMvc.perform(put("/api/tasks/pause/{id}", taskId).with(as(JobPermissions.TASK_OPERATE)))
+                .andExpect(status().isOk());
+
+        verify(taskManagementUseCase).pause(taskId, ACTOR);
+    }
+
+    private static TaskOverview overview(UUID taskId, UUID defId, TriggerState state) {
+        ScheduledTask task = new ScheduledTask(
+                taskId, "daily-report", "reports", defId, new TriggerDefinition.Cron("0 0 1 * * ?"), "UTC", 5, "d");
+        TaskExecutionRecord last = new TaskExecutionRecord(
+                UUID.randomUUID(),
+                taskId,
+                "daily-report",
+                Instant.parse("2026-12-03T01:00:00Z"),
+                Instant.parse("2026-12-03T01:00:02Z"),
+                ExecutionStatus.SUCCEEDED,
+                TriggerSource.SCHEDULED,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null);
+        return new TaskOverview(
+                task,
+                new JobDefinition(defId, "HTTP_CALL", "{\"url\":\"x\"}", "call"),
+                state,
+                new FireTimes(Instant.parse("2026-12-03T01:00:00Z"), Instant.parse("2026-12-04T01:00:00Z")),
+                null,
+                null,
+                last);
+    }
+
+    @Test
+    void searchReturnsOverviewFields() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        when(taskManagementUseCase.searchOverview(any(), any(), any()))
+                .thenReturn(new PageResult<>(
+                        List.of(overview(taskId, UUID.randomUUID(), TriggerState.NORMAL)), 0, 20, 1, 1));
+
+        mockMvc.perform(get("/api/tasks/search").with(as(JobPermissions.TASK_VIEW)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.data[0].id").value(taskId.toString()))
+                .andExpect(jsonPath("$.data.data[0].jobType").value("HTTP_CALL"))
+                .andExpect(jsonPath("$.data.data[0].triggerType").value("CRON"))
+                .andExpect(jsonPath("$.data.data[0].cronExpression").value("0 0 1 * * ?"))
+                .andExpect(jsonPath("$.data.data[0].timezoneId").value("UTC"))
+                .andExpect(jsonPath("$.data.data[0].state").value("NORMAL"))
+                .andExpect(jsonPath("$.data.data[0].nextFireTime").value("2026-12-04T01:00:00Z"))
+                .andExpect(jsonPath("$.data.data[0].lastRun.status").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.data.data[0].lastRun.durationMs").value(2000));
+    }
+
+    @Test
+    void dailyIntervalTimesAreSerializedAsTimeStrings() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        UUID defId = UUID.randomUUID();
+        TaskOverview base = overview(taskId, defId, TriggerState.NORMAL);
+        ScheduledTask daily = new ScheduledTask(
+                taskId,
+                "daily-window",
+                "reports",
+                defId,
+                new TriggerDefinition.DailyTimeInterval(LocalTime.of(8, 0), LocalTime.of(17, 30), 15),
+                "Asia/Ho_Chi_Minh",
+                5,
+                null);
+        when(taskManagementUseCase.searchOverview(any(), any(), any()))
+                .thenReturn(new PageResult<>(
+                        List.of(new TaskOverview(
+                                daily, base.definition(), base.state(), base.fireTimes(), null, null, base.lastRun())),
+                        0,
+                        20,
+                        1,
+                        1));
+
+        // OpenAPI phải khớp hình JSON thật: chuỗi "HH:mm:ss", không phải object {hour,minute,...}
+        mockMvc.perform(get("/api/tasks/search").with(as(JobPermissions.TASK_VIEW)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.data[0].triggerType").value("DAILY_TIME_INTERVAL"))
+                .andExpect(jsonPath("$.data.data[0].startingDailyAt").value("08:00:00"))
+                .andExpect(jsonPath("$.data.data[0].endingDailyAt").value("17:30:00"))
+                .andExpect(jsonPath("$.data.data[0].intervalInMinutes").value(15));
+    }
+
+    @Test
+    void searchPassesStateFilter() throws Exception {
+        when(taskManagementUseCase.searchOverview(any(), any(), any()))
+                .thenReturn(new PageResult<>(List.of(), 0, 20, 0, 0));
+
+        mockMvc.perform(get("/api/tasks/search")
+                        .param("keyword", "daily")
+                        .param("state", "PAUSED")
+                        .with(as(JobPermissions.TASK_VIEW)))
+                .andExpect(status().isOk());
+
+        verify(taskManagementUseCase).searchOverview(eq("daily"), eq(TriggerState.PAUSED), any());
+    }
+
+    @Test
+    void detailHidesExpressionWithoutDefinitionManage() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        when(taskManagementUseCase.getOverview(taskId))
+                .thenReturn(overview(taskId, UUID.randomUUID(), TriggerState.NORMAL));
+
+        mockMvc.perform(get("/api/tasks/{id}", taskId).with(as(JobPermissions.TASK_VIEW, JobPermissions.TASK_OPERATE)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.task.state").value("NORMAL"))
+                .andExpect(jsonPath("$.data.triggerState").value("NORMAL"))
+                .andExpect(jsonPath("$.data.jobDefinition.jobType").value("HTTP_CALL"))
+                .andExpect(jsonPath("$.data.jobDefinition.expression").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void detailShowsExpressionWithDefinitionManage() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        when(taskManagementUseCase.getOverview(taskId))
+                .thenReturn(overview(taskId, UUID.randomUUID(), TriggerState.NORMAL));
+
+        mockMvc.perform(get("/api/tasks/{id}", taskId)
+                        .with(as(JobPermissions.TASK_VIEW, JobPermissions.DEFINITION_MANAGE)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.jobDefinition.expression").value("{\"url\":\"x\"}"));
     }
 }

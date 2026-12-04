@@ -27,7 +27,9 @@ import org.springframework.stereotype.Component;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.system.reportjob.domain.model.JobDefinition;
+import com.system.reportjob.domain.model.JobResult;
 import com.system.reportjob.infrastructure.jobactions.JobAction;
+import com.system.reportjob.infrastructure.jobactions.batch.BatchSummaries;
 import com.system.reportjob.usecase.ports.in.DecryptCompanyFileUseCase;
 import com.system.reportjob.usecase.ports.in.HolidayQueryUseCase;
 
@@ -77,7 +79,7 @@ public class PayrollJobAction implements JobAction {
     }
 
     @Override
-    public void execute(JobDefinition definition) {
+    public JobResult execute(JobDefinition definition) {
         PayrollExpression expression;
         try {
             expression = objectMapper.readValue(definition.expression(), PayrollExpression.class);
@@ -96,12 +98,12 @@ public class PayrollJobAction implements JobAction {
                     "BANK_SALARY_PAYROLL: hôm nay ({}) chưa phải ngày trả lương (target={}), bỏ qua",
                     today,
                     targetPayDate);
-            return;
+            return JobResult.skipped("Hôm nay %s chưa phải ngày trả lương (đích %s)".formatted(today, targetPayDate));
         }
 
-        Future<Void> future = jobActionTaskExecutor.submit(() -> runJob(definition, expression, targetPayDate));
+        Future<JobResult> future = jobActionTaskExecutor.submit(() -> runJob(definition, expression, targetPayDate));
         try {
-            future.get(executionTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            return future.get(executionTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (ExecutionException e) {
             Throwable cause = e.getCause();
             String message = cause != null ? cause.getMessage() : e.getMessage();
@@ -135,7 +137,7 @@ public class PayrollJobAction implements JobAction {
         return holidayQueryUseCase.getNextWorkingDay(theTargetDay.minusDays(1), countryCode, branchId);
     }
 
-    private Void runJob(JobDefinition definition, PayrollExpression expression, LocalDate targetPayDate)
+    private JobResult runJob(JobDefinition definition, PayrollExpression expression, LocalDate targetPayDate)
             throws Exception {
         String baseFileName = "FPT_PAYROLL_" + targetPayDate;
         boolean pgpEncrypted = Boolean.TRUE.equals(expression.pgpEncrypted());
@@ -161,7 +163,7 @@ public class PayrollJobAction implements JobAction {
                     definition.id(),
                     targetPayDate,
                     execution.getExitStatus());
-            return null;
+            return JobResult.succeeded(BatchSummaries.of(execution));
         } finally {
             if (pgpEncrypted) {
                 Files.deleteIfExists(csvFilePath);

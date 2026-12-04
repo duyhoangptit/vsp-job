@@ -1,6 +1,10 @@
 package com.system.reportjob.infrastructure.persistence.adapter;
 
+import java.time.Instant;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -9,6 +13,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
 import com.system.reportjob.domain.model.PageResult;
+import com.system.reportjob.domain.model.PauseInfo;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.infrastructure.persistence.entity.TaskEntity;
@@ -26,7 +31,13 @@ public class TaskRepositoryAdapter implements TaskRepositoryPort {
 
     @Override
     public ScheduledTask save(ScheduledTask task) {
-        return toDomain(jpaRepository.save(toEntity(task)));
+        TaskEntity entity = toEntity(task);
+        // Domain không mang cột tạm dừng: giữ nguyên khi ghi đè một dòng đã tồn tại
+        jpaRepository.findById(task.id()).ifPresent(existing -> {
+            entity.setPausedBy(existing.getPausedBy());
+            entity.setPausedAt(existing.getPausedAt());
+        });
+        return toDomain(jpaRepository.save(entity));
     }
 
     @Override
@@ -60,6 +71,25 @@ public class TaskRepositoryAdapter implements TaskRepositoryPort {
     @Override
     public void delete(UUID id) {
         jpaRepository.deleteById(id);
+    }
+
+    @Override
+    public void markPaused(UUID taskId, UUID actorId, Instant at) {
+        jpaRepository.markPaused(taskId, actorId, at);
+    }
+
+    @Override
+    public void clearPaused(UUID taskId) {
+        jpaRepository.clearPaused(taskId);
+    }
+
+    @Override
+    public Map<UUID, PauseInfo> pauseInfo(Collection<UUID> taskIds) {
+        Map<UUID, PauseInfo> result = new HashMap<>();
+        jpaRepository.findAllById(taskIds).stream()
+                .filter(e -> e.getPausedAt() != null)
+                .forEach(e -> result.put(e.getId(), new PauseInfo(e.getPausedBy(), e.getPausedAt())));
+        return result;
     }
 
     private TaskEntity toEntity(ScheduledTask task) {
