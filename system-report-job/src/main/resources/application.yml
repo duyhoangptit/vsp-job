@@ -58,6 +58,10 @@ spring:
             driverDelegateClass: org.quartz.impl.jdbcjobstore.PostgreSQLDelegate
             tablePrefix: QRTZ_
             isClustered: ${QUARTZ_JOB_STORE_IS_CLUSTERED:false}
+            # Thao tác ghi Quartz chạy trong transaction Spring (QuartzSchedulerGatewayAdapter): thread scheduler
+            # phải lấy trigger dưới khoá TRIGGER_ACCESS để chờ transaction đó commit, nếu không nó đọc trước
+            # commit, không thấy trigger mới và ngủ tới idleWaitTime (30s) mới bắn.
+            acquireTriggersWithinLock: true
             clusterCheckinInterval: 20000
             useProperties: true
 

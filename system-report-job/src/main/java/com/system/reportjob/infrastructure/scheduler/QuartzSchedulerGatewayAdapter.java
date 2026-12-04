@@ -13,6 +13,7 @@ import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
 import org.quartz.Trigger;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.system.reportjob.domain.exception.TaskNotScheduledException;
 import com.system.reportjob.domain.model.FireTimes;
@@ -21,6 +22,12 @@ import com.system.reportjob.domain.model.TriggerSource;
 import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.usecase.ports.out.SchedulerGatewayPort;
 
+/**
+ * Mọi thao tác ghi vào Quartz chạy trong transaction Spring: JobStore là {@code LocalDataSourceJobStore}
+ * (JobStoreCMT), nên khoá hàng {@code QRTZ_LOCKS} chỉ được giữ tới lúc commit khi có transaction bao ngoài.
+ * Gọi ngoài transaction thì connection autocommit nhả khoá ngay, và một lần bắn trigger chạy song song
+ * có thể ghi đè PAUSED về WAITING (lệnh tạm dừng bị mất).
+ */
 @Component
 public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
 
@@ -33,6 +40,7 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     }
 
     @Override
+    @Transactional
     public void scheduleTask(ScheduledTask task) {
         JobDetail jobDetail = JobBuilder.newJob(ScheduledJobExecutor.class)
                 .withIdentity(QuartzIdentifiers.jobKey(task.id()))
@@ -49,6 +57,7 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     }
 
     @Override
+    @Transactional
     public void unscheduleTask(UUID taskId) {
         try {
             scheduler.deleteJob(QuartzIdentifiers.jobKey(taskId));
@@ -58,6 +67,7 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     }
 
     @Override
+    @Transactional
     public void pauseTask(UUID taskId) {
         try {
             scheduler.pauseJob(QuartzIdentifiers.jobKey(taskId));
@@ -67,6 +77,7 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     }
 
     @Override
+    @Transactional
     public void resumeTask(UUID taskId) {
         try {
             scheduler.resumeJob(QuartzIdentifiers.jobKey(taskId));
@@ -76,6 +87,7 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     }
 
     @Override
+    @Transactional
     public void triggerNow(UUID taskId, UUID actorId) {
         JobKey jobKey = QuartzIdentifiers.jobKey(taskId);
         // Dữ liệu gắn vào trigger một lần (không vào JobDetail) để chỉ lần chạy này mang nguồn MANUAL
