@@ -12,6 +12,15 @@ import com.system.reportjob.domain.model.TriggerState;
 public interface SchedulerGatewayPort {
     void scheduleTask(ScheduledTask task);
 
+    /**
+     * Thay trigger (và tên trong job data) của task đã lên lịch bằng cấu hình hiện tại của {@code task}. Task
+     * đang tạm dừng vẫn tạm dừng; task chưa lên lịch thì không làm gì.
+     */
+    void rescheduleTask(ScheduledTask task);
+
+    /** Cập nhật tên task trong job data, giữ nguyên trigger; task chưa lên lịch thì không làm gì. */
+    void renameTask(UUID taskId, String name);
+
     void unscheduleTask(UUID taskId);
 
     void pauseTask(UUID taskId);

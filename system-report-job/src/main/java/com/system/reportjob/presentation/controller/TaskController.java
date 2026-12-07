@@ -1,7 +1,5 @@
 package com.system.reportjob.presentation.controller;
 
-import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.UUID;
 
 import jakarta.validation.Valid;
@@ -23,7 +21,6 @@ import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.domain.model.TaskOverview;
 import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
-import com.system.reportjob.domain.model.TriggerType;
 import com.system.reportjob.infrastructure.common.ApiResponse;
 import com.system.reportjob.infrastructure.common.PageResponse;
 import com.system.reportjob.infrastructure.security.CurrentActor;
@@ -31,6 +28,8 @@ import com.system.reportjob.infrastructure.security.JobPermissions;
 import com.system.reportjob.presentation.dto.request.CreateTaskRequest;
 import com.system.reportjob.presentation.dto.request.NewJobDefinitionRequest;
 import com.system.reportjob.presentation.dto.request.SchedulePreviewRequest;
+import com.system.reportjob.presentation.dto.request.TriggerFieldsRequest;
+import com.system.reportjob.presentation.dto.request.UpdateTaskRequest;
 import com.system.reportjob.presentation.dto.response.CreateTaskResponse;
 import com.system.reportjob.presentation.dto.response.SchedulePreviewResponse;
 import com.system.reportjob.presentation.dto.response.TaskDetailResponse;
@@ -39,6 +38,7 @@ import com.system.reportjob.presentation.mapper.TriggerRequestMapper;
 import com.system.reportjob.usecase.ports.in.CreateJobDefinitionCommand;
 import com.system.reportjob.usecase.ports.in.CreateTaskCommand;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
+import com.system.reportjob.usecase.ports.in.UpdateTaskCommand;
 
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -93,6 +93,19 @@ public class TaskController {
         return ApiResponse.ok(TaskDetailResponse.from(taskManagementUseCase.getOverview(id), canSeeExpression));
     }
 
+    @PutMapping("/{id}")
+    public ApiResponse<TaskOverviewResponse> update(
+            @PathVariable UUID id, @RequestBody @Valid UpdateTaskRequest request) {
+        UpdateTaskCommand command = new UpdateTaskCommand(
+                request.name(),
+                request.group(),
+                toTrigger(request),
+                request.timezoneId(),
+                request.priority(),
+                request.description());
+        return ApiResponse.ok(TaskOverviewResponse.from(taskManagementUseCase.update(id, command)));
+    }
+
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable UUID id) {
         taskManagementUseCase.delete(id);
@@ -113,45 +126,14 @@ public class TaskController {
 
     @PostMapping("/schedule-preview")
     public ApiResponse<SchedulePreviewResponse> schedulePreview(@RequestBody @Valid SchedulePreviewRequest request) {
-        TriggerDefinition trigger = toTrigger(
-                request.triggerType(),
-                request.cronExpression(),
-                request.intervalInSeconds(),
-                request.repeatCount(),
-                request.intervalInDays(),
-                request.intervalInMinutes(),
-                request.startingDailyAt(),
-                request.endingDailyAt(),
-                request.startAt());
+        TriggerDefinition trigger = toTrigger(request);
         int count = request.count() == null ? DEFAULT_PREVIEW_COUNT : request.count();
         return ApiResponse.ok(SchedulePreviewResponse.from(
                 taskManagementUseCase.previewSchedule(trigger, request.timezoneId(), count)));
     }
 
-    private static TriggerDefinition toTrigger(
-            TriggerType type,
-            String cronExpression,
-            Integer intervalInSeconds,
-            Integer repeatCount,
-            Integer intervalInDays,
-            Integer intervalInMinutes,
-            LocalTime startingDailyAt,
-            LocalTime endingDailyAt,
-            LocalDateTime startAt) {
+    private static TriggerDefinition toTrigger(TriggerFieldsRequest request) {
         return TriggerRequestMapper.toTrigger(
-                type,
-                cronExpression,
-                intervalInSeconds,
-                repeatCount,
-                intervalInDays,
-                intervalInMinutes,
-                startingDailyAt,
-                endingDailyAt,
-                startAt);
-    }
-
-    private CreateTaskCommand toCommand(CreateTaskRequest request) {
-        TriggerDefinition trigger = toTrigger(
                 request.triggerType(),
                 request.cronExpression(),
                 request.intervalInSeconds(),
@@ -161,6 +143,10 @@ public class TaskController {
                 request.startingDailyAt(),
                 request.endingDailyAt(),
                 request.startAt());
+    }
+
+    private CreateTaskCommand toCommand(CreateTaskRequest request) {
+        TriggerDefinition trigger = toTrigger(request);
         NewJobDefinitionRequest def = request.newJobDefinition();
         return new CreateTaskCommand(
                 request.name(),

@@ -32,4 +32,5 @@ public record CreateTaskRequest(
         Integer priority,
         String description,
         @Valid NewJobDefinitionRequest newJobDefinition,
-        Boolean startNow) {}
+        Boolean startNow)
+        implements TriggerFieldsRequest {}

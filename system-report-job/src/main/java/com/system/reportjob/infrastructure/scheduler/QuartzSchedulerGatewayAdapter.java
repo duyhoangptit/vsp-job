@@ -47,18 +47,56 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     @Override
     @Transactional
     public void scheduleTask(ScheduledTask task) {
-        JobDetail jobDetail = JobBuilder.newJob(ScheduledJobExecutor.class)
-                .withIdentity(QuartzIdentifiers.jobKey(task.id()))
-                .usingJobData("taskId", task.id().toString())
-                .usingJobData("taskName", task.name())
-                .storeDurably()
-                .build();
         Trigger trigger = triggerFactory.build(task);
         try {
-            scheduler.scheduleJob(jobDetail, Set.of(trigger), true);
+            scheduler.scheduleJob(jobDetail(task.id(), task.name()), Set.of(trigger), true);
         } catch (SchedulerException e) {
             throw new IllegalStateException("Không thể lên lịch task " + task.id(), e);
         }
+    }
+
+    @Override
+    @Transactional
+    public void rescheduleTask(ScheduledTask task) {
+        TriggerState before = getTriggerState(task.id());
+        if (before == TriggerState.NONE) {
+            return;
+        }
+        TriggerKey triggerKey = QuartzIdentifiers.triggerKey(task.id());
+        try {
+            scheduler.addJob(jobDetail(task.id(), task.name()), true);
+            scheduler.rescheduleJob(triggerKey, triggerFactory.build(task));
+            if (before == TriggerState.PAUSED) {
+                // Cùng transaction (khoá TRIGGER_ACCESS giữ tới commit): scheduler không thể bắt trigger mới
+                // ở trạng thái WAITING trước khi lệnh pause có hiệu lực.
+                scheduler.pauseTrigger(triggerKey);
+            }
+        } catch (SchedulerException e) {
+            throw new IllegalStateException("Không thể dựng lại lịch task " + task.id(), e);
+        }
+    }
+
+    @Override
+    @Transactional
+    public void renameTask(UUID taskId, String name) {
+        if (getTriggerState(taskId) == TriggerState.NONE) {
+            return;
+        }
+        try {
+            // addJob(replace=true) chỉ ghi lại JobDetail; trigger (mốc fire, số lần đã lặp, trạng thái) giữ nguyên.
+            scheduler.addJob(jobDetail(taskId, name), true);
+        } catch (SchedulerException e) {
+            throw new IllegalStateException("Không thể đổi tên task " + taskId, e);
+        }
+    }
+
+    private static JobDetail jobDetail(UUID taskId, String taskName) {
+        return JobBuilder.newJob(ScheduledJobExecutor.class)
+                .withIdentity(QuartzIdentifiers.jobKey(taskId))
+                .usingJobData("taskId", taskId.toString())
+                .usingJobData("taskName", taskName)
+                .storeDurably()
+                .build();
     }
 
     @Override

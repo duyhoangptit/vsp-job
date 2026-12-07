@@ -18,6 +18,12 @@ public interface TaskManagementUseCase {
      */
     CreateTaskResult create(CreateTaskCommand command);
 
+    /**
+     * Sửa task, giữ nguyên job definition và calendar. Chỉ dựng lại trigger Quartz khi lịch (trigger hoặc
+     * múi giờ) đổi; task đang tạm dừng vẫn tạm dừng, task chưa lên lịch vẫn chưa lên lịch.
+     */
+    TaskOverview update(UUID taskId, UpdateTaskCommand command);
+
     void start(UUID taskId);
 
     /** Tạm dừng task; ghi lại {@code actorId} là người tạm dừng. */

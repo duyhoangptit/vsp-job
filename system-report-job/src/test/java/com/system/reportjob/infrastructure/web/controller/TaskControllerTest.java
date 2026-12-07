@@ -42,6 +42,7 @@ import com.system.reportjob.infrastructure.security.SecurityConfig;
 import com.system.reportjob.presentation.controller.TaskController;
 import com.system.reportjob.usecase.ports.in.SchedulePreview;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
+import com.system.reportjob.usecase.ports.in.UpdateTaskCommand;
 
 @WebMvcTest(TaskController.class)
 @Import({SecurityConfig.class, GlobalExceptionHandler.class})
@@ -450,5 +451,57 @@ class TaskControllerTest {
 								"""))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("múi giờ server")));
+    }
+
+    @Test
+    void updateReturnsOverviewAndPassesCommand() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        when(taskManagementUseCase.update(eq(taskId), any()))
+                .thenReturn(overview(taskId, UUID.randomUUID(), TriggerState.PAUSED));
+
+        mockMvc.perform(
+                        put("/api/tasks/{id}", taskId)
+                                .with(as(JobPermissions.TASK_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+								{"name":"daily-report","group":"reports","triggerType":"SIMPLE",
+								"intervalInSeconds":60,"repeatCount":-1,"timezoneId":"UTC","priority":3,
+								"description":"d"}
+								"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(taskId.toString()))
+                .andExpect(jsonPath("$.data.state").value("PAUSED"));
+
+        verify(taskManagementUseCase)
+                .update(
+                        taskId,
+                        new UpdateTaskCommand(
+                                "daily-report", "reports", new TriggerDefinition.Simple(60, -1), "UTC", 3, "d"));
+    }
+
+    @Test
+    void updateReturns404WhenTaskMissing() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        when(taskManagementUseCase.update(eq(taskId), any())).thenThrow(new TaskNotFoundException(taskId));
+
+        mockMvc.perform(put("/api/tasks/{id}", taskId)
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"n\",\"group\":\"g\",\"triggerType\":\"CRON\","
+                                + "\"cronExpression\":\"0 0 1 * * ?\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void updateReturns400WhenNameBlank() throws Exception {
+        mockMvc.perform(put("/api/tasks/{id}", UUID.randomUUID())
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"\",\"group\":\"g\",\"triggerType\":\"CRON\","
+                                + "\"cronExpression\":\"0 0 1 * * ?\"}"))
+                .andExpect(status().isBadRequest());
+        verify(taskManagementUseCase, org.mockito.Mockito.never()).update(any(), any());
     }
 }

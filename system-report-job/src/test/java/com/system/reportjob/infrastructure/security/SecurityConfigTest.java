@@ -33,8 +33,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import com.system.reportjob.domain.model.FireTimes;
 import com.system.reportjob.domain.model.HistoryQuery;
+import com.system.reportjob.domain.model.JobDefinition;
 import com.system.reportjob.domain.model.PageResult;
+import com.system.reportjob.domain.model.ScheduledTask;
+import com.system.reportjob.domain.model.TaskOverview;
+import com.system.reportjob.domain.model.TriggerDefinition;
+import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.infrastructure.common.GlobalExceptionHandler;
 import com.system.reportjob.presentation.controller.CompanyPgpKeyConfigController;
 import com.system.reportjob.presentation.controller.JobDefinitionController;
@@ -85,6 +91,9 @@ class SecurityConfigTest {
                 Arguments.of(POST, "/api/tasks/trigger-now/" + ID, TASK_VIEW, 403),
                 Arguments.of(PUT, "/api/tasks/pause/" + ID, TASK_OPERATE, 200),
                 Arguments.of(PUT, "/api/tasks/resume/" + ID, TASK_OPERATE, 200),
+                Arguments.of(PUT, "/api/tasks/pause/" + ID, TASK_MANAGE, 403),
+                Arguments.of(PUT, "/api/tasks/" + ID, TASK_OPERATE, 403),
+                Arguments.of(PUT, "/api/tasks/" + ID, TASK_VIEW, 403),
                 Arguments.of(POST, "/api/tasks/start/" + ID, TASK_OPERATE, 200),
                 Arguments.of(POST, "/api/tasks", TASK_VIEW, 403),
                 Arguments.of(POST, "/api/tasks", TASK_OPERATE, 403),
@@ -125,6 +134,33 @@ class SecurityConfigTest {
                         .contentType("application/json")
                         .content("{\"triggerType\":\"SIMPLE\",\"intervalInSeconds\":60,\"repeatCount\":-1}"))
                 .andExpect(status().is(expected));
+    }
+
+    // Ma trận gửi request không body; PUT /api/tasks/{id} cần body hợp lệ mới ra 200.
+    @ParameterizedTest
+    @CsvSource({"job.task.manage,200", "job.task.operate,403", "job.task.view,403"})
+    void updateTaskRequiresTaskManage(String perm, int expected) throws Exception {
+        when(taskManagementUseCase.update(any(), any())).thenReturn(overview());
+
+        mockMvc.perform(request(PUT, "/api/tasks/" + ID)
+                        .with(token(UUID.randomUUID().toString(), perm))
+                        .contentType("application/json")
+                        .content("{\"name\":\"n\",\"group\":\"g\",\"triggerType\":\"SIMPLE\","
+                                + "\"intervalInSeconds\":60,\"repeatCount\":-1}"))
+                .andExpect(status().is(expected));
+    }
+
+    private static TaskOverview overview() {
+        UUID defId = UUID.randomUUID();
+        return new TaskOverview(
+                new ScheduledTask(
+                        UUID.fromString(ID), "n", "g", defId, new TriggerDefinition.Simple(60, -1), "UTC", 5, null),
+                new JobDefinition(defId, "ECHO", "{}", null),
+                TriggerState.NORMAL,
+                FireTimes.none(),
+                null,
+                null,
+                null);
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.system.reportjob.usecase.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.*;
 
 import java.time.Clock;
@@ -33,6 +34,7 @@ import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.usecase.ports.in.CreateJobDefinitionCommand;
 import com.system.reportjob.usecase.ports.in.CreateTaskCommand;
 import com.system.reportjob.usecase.ports.in.CreateTaskResult;
+import com.system.reportjob.usecase.ports.in.UpdateTaskCommand;
 import com.system.reportjob.usecase.ports.out.JobActionExecutorPort;
 import com.system.reportjob.usecase.ports.out.JobDefinitionRepositoryPort;
 import com.system.reportjob.usecase.ports.out.SchedulerGatewayPort;
@@ -526,6 +528,186 @@ class TaskOrchestratorTest {
                     .thenReturn(List.of());
             var preview = orchestrator.previewSchedule(daily, "Asia/Ho_Chi_Minh", 3);
             assertThat(preview.effectiveZone()).isEqualTo(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        } finally {
+            java.util.TimeZone.setDefault(original);
+        }
+    }
+
+    private ScheduledTask existingTask(UUID id, UUID defId) {
+        return new ScheduledTask(
+                id,
+                "daily-report",
+                "reports",
+                defId,
+                new TriggerDefinition.Cron("0 0 1 * * ?"),
+                "bankHolidays",
+                "UTC",
+                5,
+                "desc");
+    }
+
+    private UpdateTaskCommand updateOf(ScheduledTask t) {
+        return new UpdateTaskCommand(t.name(), t.group(), t.trigger(), t.timezoneId(), t.priority(), t.description());
+    }
+
+    private ScheduledTask stubExisting(UUID taskId) {
+        UUID defId = UUID.randomUUID();
+        ScheduledTask existing = existingTask(taskId, defId);
+        // Hành xử như repository: findById trả bản đã lưu gần nhất.
+        java.util.concurrent.atomic.AtomicReference<ScheduledTask> stored =
+                new java.util.concurrent.atomic.AtomicReference<>(existing);
+        when(taskRepositoryPort.findById(taskId)).thenAnswer(inv -> Optional.of(stored.get()));
+        when(taskRepositoryPort.save(any())).thenAnswer(inv -> {
+            stored.set(inv.getArgument(0));
+            return stored.get();
+        });
+        when(jobDefinitionRepositoryPort.findAllByIds(any())).thenReturn(Map.of(defId, sampleJobDefinition(defId)));
+        when(schedulerGatewayPort.getTriggerState(taskId)).thenReturn(TriggerState.NORMAL);
+        when(schedulerGatewayPort.getFireTimes(taskId)).thenReturn(FireTimes.none());
+        when(taskRepositoryPort.pauseInfo(any())).thenReturn(Map.of());
+        when(historyPort.latestByTaskIds(any())).thenReturn(Map.of());
+        return existing;
+    }
+
+    @Test
+    void updateWithOnlyNameChangeDoesNotReschedule() {
+        UUID taskId = UUID.randomUUID();
+        ScheduledTask existing = stubExisting(taskId);
+        UpdateTaskCommand cmd = new UpdateTaskCommand(
+                "renamed", existing.group(), existing.trigger(), existing.timezoneId(), 5, existing.description());
+
+        TaskOverview result = orchestrator.update(taskId, cmd);
+
+        assertThat(result.task().name()).isEqualTo("renamed");
+        verify(schedulerGatewayPort).renameTask(taskId, "renamed");
+        verify(schedulerGatewayPort, never()).rescheduleTask(any());
+    }
+
+    @Test
+    void updateWithScheduleChangeReschedules() {
+        UUID taskId = UUID.randomUUID();
+        ScheduledTask existing = stubExisting(taskId);
+        UpdateTaskCommand cmd = new UpdateTaskCommand(
+                "renamed",
+                existing.group(),
+                new TriggerDefinition.Cron("0 30 9 * * ?"),
+                existing.timezoneId(),
+                5,
+                existing.description());
+
+        orchestrator.update(taskId, cmd);
+
+        var inOrder = inOrder(taskRepositoryPort, schedulerGatewayPort);
+        inOrder.verify(taskRepositoryPort).save(any());
+        inOrder.verify(schedulerGatewayPort)
+                .rescheduleTask(argThat(t -> t.trigger().equals(new TriggerDefinition.Cron("0 30 9 * * ?"))
+                        && t.name().equals("renamed")));
+        verify(schedulerGatewayPort, never()).renameTask(any(), any());
+    }
+
+    @Test
+    void updateWithTimezoneChangeReschedules() {
+        UUID taskId = UUID.randomUUID();
+        ScheduledTask existing = stubExisting(taskId);
+        UpdateTaskCommand cmd = new UpdateTaskCommand(
+                existing.name(), existing.group(), existing.trigger(), "Asia/Ho_Chi_Minh", 5, existing.description());
+
+        orchestrator.update(taskId, cmd);
+
+        verify(schedulerGatewayPort).rescheduleTask(argThat(t -> "Asia/Ho_Chi_Minh".equals(t.timezoneId())));
+    }
+
+    @Test
+    void updateWithOnlyDescriptionTouchesNoQuartz() {
+        UUID taskId = UUID.randomUUID();
+        ScheduledTask existing = stubExisting(taskId);
+        UpdateTaskCommand cmd = new UpdateTaskCommand(
+                existing.name(), "other-group", existing.trigger(), existing.timezoneId(), 9, "new description");
+
+        orchestrator.update(taskId, cmd);
+
+        verify(taskRepositoryPort).save(argThat(t -> "new description".equals(t.description())));
+        verify(schedulerGatewayPort, never()).rescheduleTask(any());
+        verify(schedulerGatewayPort, never()).renameTask(any(), any());
+        verify(schedulerGatewayPort, never()).scheduleTask(any());
+        verify(schedulerGatewayPort, never()).pauseTask(any());
+        verify(schedulerGatewayPort, never()).resumeTask(any());
+    }
+
+    @Test
+    void updateKeepsJobDefinitionAndCalendar() {
+        UUID taskId = UUID.randomUUID();
+        ScheduledTask existing = stubExisting(taskId);
+
+        orchestrator.update(
+                taskId, new UpdateTaskCommand("renamed", "g2", new TriggerDefinition.Simple(60, -1), "UTC", 1, null));
+
+        verify(taskRepositoryPort)
+                .save(argThat(t -> t.id().equals(taskId)
+                        && t.jobDefinitionId().equals(existing.jobDefinitionId())
+                        && "bankHolidays".equals(t.calendarName())));
+    }
+
+    @Test
+    void updateOfMissingTaskThrowsNotFound() {
+        UUID taskId = UUID.randomUUID();
+        when(taskRepositoryPort.findById(taskId)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> orchestrator.update(taskId, updateOf(existingTask(taskId, UUID.randomUUID()))))
+                .isInstanceOf(TaskNotFoundException.class);
+        verify(taskRepositoryPort, never()).save(any());
+        verifyNoInteractions(schedulerGatewayPort);
+    }
+
+    @Test
+    void updateWithInvalidQuartzConfigWritesNothing() {
+        UUID taskId = UUID.randomUUID();
+        stubExisting(taskId);
+        when(schedulerGatewayPort.previewFireTimes(any(), any(), anyInt()))
+                .thenThrow(new IllegalArgumentException("bad quartz config"));
+
+        assertThatThrownBy(() -> orchestrator.update(
+                        taskId,
+                        new UpdateTaskCommand("n", "g", new TriggerDefinition.Cron("0 30 9 * * ?"), "UTC", 5, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verify(taskRepositoryPort, never()).save(any());
+        verify(schedulerGatewayPort, never()).rescheduleTask(any());
+    }
+
+    @Test
+    void updateWithBadTimezoneWritesNothing() {
+        UUID taskId = UUID.randomUUID();
+        ScheduledTask existing = stubExisting(taskId);
+
+        assertThatThrownBy(() -> orchestrator.update(
+                        taskId, new UpdateTaskCommand("n", "g", existing.trigger(), "GMT+7 Ha Noi", 5, null)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verify(taskRepositoryPort, never()).save(any());
+        verify(schedulerGatewayPort, never()).rescheduleTask(any());
+    }
+
+    @Test
+    void updateDailyIntervalInOtherTimezoneWritesNothing() {
+        UUID taskId = UUID.randomUUID();
+        stubExisting(taskId);
+        java.util.TimeZone original = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+            UpdateTaskCommand cmd = new UpdateTaskCommand(
+                    "n",
+                    "g",
+                    new TriggerDefinition.DailyTimeInterval(
+                            java.time.LocalTime.of(8, 0), java.time.LocalTime.of(17, 0), 30),
+                    "Asia/Ho_Chi_Minh",
+                    5,
+                    null);
+
+            assertThatThrownBy(() -> orchestrator.update(taskId, cmd)).isInstanceOf(IllegalArgumentException.class);
+
+            verify(taskRepositoryPort, never()).save(any());
+            verify(schedulerGatewayPort, never()).rescheduleTask(any());
         } finally {
             java.util.TimeZone.setDefault(original);
         }

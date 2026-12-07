@@ -3,6 +3,7 @@ package com.system.reportjob.usecase.service;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 import org.slf4j.Logger;
@@ -26,6 +27,7 @@ import com.system.reportjob.usecase.ports.in.CreateTaskCommand;
 import com.system.reportjob.usecase.ports.in.CreateTaskResult;
 import com.system.reportjob.usecase.ports.in.SchedulePreview;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
+import com.system.reportjob.usecase.ports.in.UpdateTaskCommand;
 import com.system.reportjob.usecase.ports.out.JobActionExecutorPort;
 import com.system.reportjob.usecase.ports.out.JobDefinitionRepositoryPort;
 import com.system.reportjob.usecase.ports.out.SchedulerGatewayPort;
@@ -97,9 +99,7 @@ public class TaskOrchestrator implements TaskManagementUseCase {
                 command.timezoneId(),
                 command.priority(),
                 command.description());
-        ScheduleRules.requireSupportedTimezone(command.trigger(), command.timezoneId());
-        // Bắt cấu hình Quartz không dựng được trigger (vd. cron sai) trước khi ghi.
-        schedulerGatewayPort.previewFireTimes(command.trigger(), command.timezoneId(), 1);
+        requireSchedulable(task);
 
         ScheduledTask saved = newDefinition == null
                 ? taskRepositoryPort.save(task)
@@ -117,6 +117,41 @@ public class TaskOrchestrator implements TaskManagementUseCase {
             log.warn("Task {} đã lưu nhưng kích hoạt Quartz lỗi: {}", saved.id(), message, e);
             return new CreateTaskResult(saved, false, message);
         }
+    }
+
+    @Override
+    public TaskOverview update(UUID taskId, UpdateTaskCommand command) {
+        // Không @Transactional (xem create): JPA lưu trước, Quartz ghi riêng trong transaction của adapter.
+        ScheduledTask current = requireTask(taskId);
+        ScheduledTask updated = new ScheduledTask(
+                current.id(),
+                command.name(),
+                command.group(),
+                current.jobDefinitionId(),
+                command.trigger(),
+                current.calendarName(),
+                command.timezoneId(),
+                command.priority(),
+                command.description());
+        requireSchedulable(updated);
+
+        ScheduledTask saved = taskRepositoryPort.save(updated);
+
+        // Chỉ dựng lại trigger khi lịch đổi: dựng lại sẽ reset số lần lặp của SIMPLE, dời mốc CALENDAR_INTERVAL.
+        if (!Objects.equals(current.trigger(), saved.trigger())
+                || !Objects.equals(current.timezoneId(), saved.timezoneId())) {
+            schedulerGatewayPort.rescheduleTask(saved);
+        } else if (!Objects.equals(current.name(), saved.name())) {
+            schedulerGatewayPort.renameTask(saved.id(), saved.name());
+        }
+        return getOverview(taskId);
+    }
+
+    /** Kiểm tra lịch của task trước khi ghi bất cứ thứ gì (dùng chung cho tạo và sửa). */
+    private void requireSchedulable(ScheduledTask task) {
+        ScheduleRules.requireSupportedTimezone(task.trigger(), task.timezoneId());
+        // Bắt cấu hình Quartz không dựng được trigger (vd. cron sai) trước khi ghi.
+        schedulerGatewayPort.previewFireTimes(task.trigger(), task.timezoneId(), 1);
     }
 
     @Override

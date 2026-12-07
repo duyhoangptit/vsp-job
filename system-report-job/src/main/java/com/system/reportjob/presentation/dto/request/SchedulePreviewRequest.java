@@ -21,4 +21,5 @@ public record SchedulePreviewRequest(
         @Schema(type = "string", format = "time", example = "17:30:00") LocalTime endingDailyAt,
         @Schema(type = "string", example = "2026-12-14T08:00:00") LocalDateTime startAt,
         String timezoneId,
-        @Schema(description = "Số mốc cần xem trước, 1-20; mặc định 5") Integer count) {}
+        @Schema(description = "Số mốc cần xem trước, 1-20; mặc định 5") Integer count)
+        implements TriggerFieldsRequest {}
