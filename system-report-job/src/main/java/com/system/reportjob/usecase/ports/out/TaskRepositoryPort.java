@@ -9,12 +9,16 @@ import java.util.UUID;
 
 import org.springframework.data.domain.Pageable;
 
+import com.system.reportjob.domain.model.JobDefinition;
 import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.domain.model.PauseInfo;
 import com.system.reportjob.domain.model.ScheduledTask;
 
 public interface TaskRepositoryPort {
     ScheduledTask save(ScheduledTask task);
+
+    /** Lưu job definition rồi task trong một giao dịch: task lỗi thì definition cũng rollback. */
+    ScheduledTask saveWithNewDefinition(ScheduledTask task, JobDefinition definition);
 
     Optional<ScheduledTask> findById(UUID id);
 

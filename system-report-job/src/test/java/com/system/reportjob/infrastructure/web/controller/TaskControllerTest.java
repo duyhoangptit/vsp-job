@@ -77,7 +77,8 @@ class TaskControllerTest {
                 "UTC",
                 5,
                 null);
-        when(taskManagementUseCase.create(any())).thenReturn(task);
+        when(taskManagementUseCase.create(any()))
+                .thenReturn(new com.system.reportjob.usecase.ports.in.CreateTaskResult(task, false, null));
 
         mockMvc.perform(post("/api/tasks")
                         .with(as(JobPermissions.TASK_MANAGE))
@@ -89,7 +90,69 @@ class TaskControllerTest {
 								"""
                                         .formatted(jobDefinitionId)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("daily-report"));
+                .andExpect(jsonPath("$.data.task.name").value("daily-report"));
+    }
+
+    @Test
+    void createWithNewDefinitionRequiresDefinitionManage() throws Exception {
+        mockMvc.perform(
+                        post("/api/tasks")
+                                .with(as(JobPermissions.TASK_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+								{"name":"n","group":"g","triggerType":"CRON","cronExpression":"0 0 1 * * ?",
+								"newJobDefinition":{"jobType":"HTTP_CALL","expression":"{}"}}
+								"""))
+                .andExpect(status().isForbidden());
+        verify(taskManagementUseCase, org.mockito.Mockito.never()).create(any());
+    }
+
+    @Test
+    void createWithNewDefinitionAllowedWithDefinitionManage() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        UUID defId = UUID.randomUUID();
+        ScheduledTask task =
+                new ScheduledTask(taskId, "n", "g", defId, new TriggerDefinition.Cron("0 0 1 * * ?"), "UTC", 5, null);
+        when(taskManagementUseCase.create(any()))
+                .thenReturn(new com.system.reportjob.usecase.ports.in.CreateTaskResult(task, true, null));
+
+        mockMvc.perform(
+                        post("/api/tasks")
+                                .with(as(JobPermissions.TASK_MANAGE, JobPermissions.DEFINITION_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+								{"name":"n","group":"g","triggerType":"CRON","cronExpression":"0 0 1 * * ?",
+								"startNow":true,
+								"newJobDefinition":{"jobType":"HTTP_CALL","expression":"{}"}}
+								"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scheduled").value(true))
+                .andExpect(jsonPath("$.data.jobDefinitionId").value(defId.toString()));
+    }
+
+    @Test
+    void createReturnsScheduledFlag() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        UUID jobDefinitionId = UUID.randomUUID();
+        ScheduledTask task = new ScheduledTask(
+                taskId, "n", "g", jobDefinitionId, new TriggerDefinition.Cron("0 0 1 * * ?"), "UTC", 5, null);
+        when(taskManagementUseCase.create(any()))
+                .thenReturn(new com.system.reportjob.usecase.ports.in.CreateTaskResult(task, true, null));
+
+        mockMvc.perform(post("/api/tasks")
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                """
+								{"name":"n","group":"g","jobDefinitionId":"%s","startNow":true,
+								"triggerType":"CRON","cronExpression":"0 0 1 * * ?"}
+								"""
+                                        .formatted(jobDefinitionId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scheduled").value(true))
+                .andExpect(jsonPath("$.data.task.id").value(taskId.toString()));
     }
 
     @Test

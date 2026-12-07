@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
+import com.system.reportjob.domain.exception.BusinessException;
+import com.system.reportjob.domain.exception.ErrorCode;
 import com.system.reportjob.domain.exception.JobDefinitionNotFoundException;
 import com.system.reportjob.domain.exception.TaskNotFoundException;
 import com.system.reportjob.domain.model.*;
@@ -28,7 +30,10 @@ import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TaskDetail;
 import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
+import com.system.reportjob.usecase.ports.in.CreateJobDefinitionCommand;
 import com.system.reportjob.usecase.ports.in.CreateTaskCommand;
+import com.system.reportjob.usecase.ports.in.CreateTaskResult;
+import com.system.reportjob.usecase.ports.out.JobActionExecutorPort;
 import com.system.reportjob.usecase.ports.out.JobDefinitionRepositoryPort;
 import com.system.reportjob.usecase.ports.out.SchedulerGatewayPort;
 import com.system.reportjob.usecase.ports.out.TaskExecutionHistoryRepositoryPort;
@@ -40,6 +45,7 @@ class TaskOrchestratorTest {
     private JobDefinitionRepositoryPort jobDefinitionRepositoryPort;
     private SchedulerGatewayPort schedulerGatewayPort;
     private TaskExecutionHistoryRepositoryPort historyPort;
+    private JobActionExecutorPort jobActionExecutorPort;
     private static final Instant NOW = Instant.parse("2026-12-03T10:00:00Z");
     private TaskOrchestrator orchestrator;
 
@@ -49,11 +55,13 @@ class TaskOrchestratorTest {
         jobDefinitionRepositoryPort = mock(JobDefinitionRepositoryPort.class);
         schedulerGatewayPort = mock(SchedulerGatewayPort.class);
         historyPort = mock(TaskExecutionHistoryRepositoryPort.class);
+        jobActionExecutorPort = mock(JobActionExecutorPort.class);
         orchestrator = new TaskOrchestrator(
                 taskRepositoryPort,
                 jobDefinitionRepositoryPort,
                 schedulerGatewayPort,
                 historyPort,
+                jobActionExecutorPort,
                 Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -83,10 +91,163 @@ class TaskOrchestratorTest {
         CreateTaskCommand command = new CreateTaskCommand(
                 "daily-report", "reports", jobDefinitionId, new TriggerDefinition.Cron("0 0 1 * * ?"), "UTC", 5, null);
 
-        ScheduledTask result = orchestrator.create(command);
+        ScheduledTask result = orchestrator.create(command).task();
 
         assertThat(result.name()).isEqualTo("daily-report");
         verify(taskRepositoryPort).save(any(ScheduledTask.class));
+    }
+
+    private CreateTaskCommand newDefCommand(String timezone, TriggerDefinition trigger, boolean startNow) {
+        return new CreateTaskCommand(
+                "daily-report",
+                "reports",
+                null,
+                trigger,
+                null,
+                timezone,
+                5,
+                null,
+                new CreateJobDefinitionCommand("ECHO", "{}", "d"),
+                startNow);
+    }
+
+    private CreateTaskCommand cmdWithStartNow() {
+        return newDefCommand("UTC", new TriggerDefinition.Cron("0 0 1 * * ?"), true);
+    }
+
+    @Test
+    void createWithNewDefinitionAndStartNowSchedules() {
+        when(taskRepositoryPort.saveWithNewDefinition(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+
+        CreateTaskResult result = orchestrator.create(cmdWithStartNow());
+
+        assertThat(result.scheduled()).isTrue();
+        assertThat(result.scheduleError()).isNull();
+        verify(jobActionExecutorPort).validate("ECHO", "{}");
+        verify(taskRepositoryPort).saveWithNewDefinition(any(ScheduledTask.class), any(JobDefinition.class));
+        verify(taskRepositoryPort, never()).save(any());
+        verify(schedulerGatewayPort).scheduleTask(result.task());
+    }
+
+    @Test
+    void createWithNewDefinitionWithoutStartNowDoesNotSchedule() {
+        when(taskRepositoryPort.saveWithNewDefinition(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+
+        CreateTaskResult result =
+                orchestrator.create(newDefCommand("UTC", new TriggerDefinition.Cron("0 0 1 * * ?"), false));
+
+        assertThat(result.scheduled()).isFalse();
+        verify(schedulerGatewayPort, never()).scheduleTask(any());
+    }
+
+    @Test
+    void createWithUnknownJobTypeWritesNothing() {
+        doThrow(new BusinessException(ErrorCode.JOB_TYPE_UNKNOWN, "ECHO"))
+                .when(jobActionExecutorPort)
+                .validate(any(), any());
+
+        assertThatThrownBy(() -> orchestrator.create(cmdWithStartNow())).isInstanceOf(BusinessException.class);
+
+        verifyNoInteractions(taskRepositoryPort);
+        verify(schedulerGatewayPort, never()).scheduleTask(any());
+    }
+
+    @Test
+    void createWithBadTimezoneWritesNothing() {
+        assertThatThrownBy(() -> orchestrator.create(
+                        newDefCommand("GMT+7 Ha Noi", new TriggerDefinition.Cron("0 0 1 * * ?"), true)))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        verifyNoInteractions(taskRepositoryPort);
+        verify(schedulerGatewayPort, never()).scheduleTask(any());
+    }
+
+    @Test
+    void createWithInvalidQuartzConfigWritesNothing() {
+        when(schedulerGatewayPort.previewFireTimes(any(), any(), anyInt()))
+                .thenThrow(new IllegalArgumentException("bad quartz config"));
+
+        assertThatThrownBy(() -> orchestrator.create(cmdWithStartNow())).isInstanceOf(IllegalArgumentException.class);
+
+        verifyNoInteractions(taskRepositoryPort);
+        verify(schedulerGatewayPort, never()).scheduleTask(any());
+    }
+
+    @Test
+    void createDailyIntervalInOtherTimezoneWritesNothing() {
+        java.util.TimeZone original = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("UTC"));
+            CreateTaskCommand command = newDefCommand(
+                    "Asia/Ho_Chi_Minh",
+                    new TriggerDefinition.DailyTimeInterval(
+                            java.time.LocalTime.of(8, 0), java.time.LocalTime.of(17, 0), 30),
+                    true);
+
+            assertThatThrownBy(() -> orchestrator.create(command)).isInstanceOf(IllegalArgumentException.class);
+
+            verifyNoInteractions(taskRepositoryPort);
+            verify(schedulerGatewayPort, never()).scheduleTask(any());
+        } finally {
+            java.util.TimeZone.setDefault(original);
+        }
+    }
+
+    @Test
+    void createKeepsTaskWhenSchedulingFails() {
+        when(taskRepositoryPort.saveWithNewDefinition(any(), any())).thenAnswer(inv -> inv.getArgument(0));
+        doThrow(new IllegalStateException("x", new org.quartz.SchedulerException("db down")))
+                .when(schedulerGatewayPort)
+                .scheduleTask(any());
+
+        CreateTaskResult r = orchestrator.create(cmdWithStartNow());
+
+        assertThat(r.scheduled()).isFalse();
+        assertThat(r.scheduleError()).isEqualTo("db down");
+        assertThat(r.task()).isNotNull();
+        verify(taskRepositoryPort).saveWithNewDefinition(any(), any());
+    }
+
+    @Test
+    void createKeepsExistingDefinitionTaskWhenSchedulingFails() {
+        UUID defId = UUID.randomUUID();
+        when(jobDefinitionRepositoryPort.findById(defId)).thenReturn(Optional.of(sampleJobDefinition(defId)));
+        when(taskRepositoryPort.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        doThrow(new IllegalStateException("x", new org.quartz.SchedulerException("db down")))
+                .when(schedulerGatewayPort)
+                .scheduleTask(any());
+
+        CreateTaskResult r = orchestrator.create(new CreateTaskCommand(
+                "n", "g", defId, new TriggerDefinition.Cron("0 0 1 * * ?"), null, "UTC", 5, null, null, true));
+
+        assertThat(r.scheduled()).isFalse();
+        verify(taskRepositoryPort).save(any());
+    }
+
+    @Test
+    void createRejectsBothOrNeitherDefinition() {
+        UUID defId = UUID.randomUUID();
+        CreateTaskCommand both = new CreateTaskCommand(
+                "n",
+                "g",
+                defId,
+                new TriggerDefinition.Cron("0 0 1 * * ?"),
+                null,
+                "UTC",
+                5,
+                null,
+                new CreateJobDefinitionCommand("ECHO", "{}", null),
+                false);
+        CreateTaskCommand neither = new CreateTaskCommand(
+                "n", "g", null, new TriggerDefinition.Cron("0 0 1 * * ?"), null, "UTC", 5, null, null, false);
+
+        assertThatThrownBy(() -> orchestrator.create(both))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Cần đúng một trong jobDefinitionId hoặc newJobDefinition");
+        assertThatThrownBy(() -> orchestrator.create(neither))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Cần đúng một trong jobDefinitionId hoặc newJobDefinition");
+        verifyNoInteractions(taskRepositoryPort);
     }
 
     @Test

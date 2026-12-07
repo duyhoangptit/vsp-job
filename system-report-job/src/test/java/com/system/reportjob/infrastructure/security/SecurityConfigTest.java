@@ -86,6 +86,8 @@ class SecurityConfigTest {
                 Arguments.of(PUT, "/api/tasks/pause/" + ID, TASK_OPERATE, 200),
                 Arguments.of(PUT, "/api/tasks/resume/" + ID, TASK_OPERATE, 200),
                 Arguments.of(POST, "/api/tasks/start/" + ID, TASK_OPERATE, 200),
+                Arguments.of(POST, "/api/tasks", TASK_VIEW, 403),
+                Arguments.of(POST, "/api/tasks", TASK_OPERATE, 403),
                 Arguments.of(DELETE, "/api/tasks/" + ID, TASK_OPERATE, 403),
                 Arguments.of(DELETE, "/api/tasks/" + ID, TASK_MANAGE, 200),
                 Arguments.of(DELETE, "/api/job-definitions/" + ID, TASK_MANAGE, 403),

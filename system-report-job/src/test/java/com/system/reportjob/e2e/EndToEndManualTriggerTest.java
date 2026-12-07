@@ -89,7 +89,12 @@ class EndToEndManualTriggerTest {
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-        String taskId = objectMapper.readTree(taskBody).path("data").path("id").asText();
+        String taskId = objectMapper
+                .readTree(taskBody)
+                .path("data")
+                .path("task")
+                .path("id")
+                .asText();
 
         mockMvc.perform(post("/api/tasks/start/{id}", taskId).with(actorJwt())).andExpect(status().isOk());
         mockMvc.perform(post("/api/tasks/trigger-now/{id}", taskId).with(actorJwt()))

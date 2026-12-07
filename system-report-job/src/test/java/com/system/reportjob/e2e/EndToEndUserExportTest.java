@@ -88,7 +88,12 @@ class EndToEndUserExportTest {
                 .andReturn()
                 .getResponse()
                 .getContentAsString();
-        String taskId = objectMapper.readTree(taskBody).path("data").path("id").asText();
+        String taskId = objectMapper
+                .readTree(taskBody)
+                .path("data")
+                .path("task")
+                .path("id")
+                .asText();
 
         mockMvc.perform(post("/api/tasks/start/{id}", taskId)).andExpect(status().isOk());
 

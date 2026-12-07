@@ -10,6 +10,7 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageConversionException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -85,6 +86,9 @@ public class GlobalExceptionHandler {
     private HttpStatus statusFor(Exception exception) {
         if (exception instanceof ErrorResponse errorResponse) {
             return HttpStatus.valueOf(errorResponse.getStatusCode().value());
+        }
+        if (exception instanceof AccessDeniedException) {
+            return HttpStatus.FORBIDDEN;
         }
         if (exception instanceof HttpMessageConversionException) {
             return HttpStatus.BAD_REQUEST;

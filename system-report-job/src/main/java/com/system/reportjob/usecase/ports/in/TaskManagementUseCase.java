@@ -12,7 +12,11 @@ import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
 
 public interface TaskManagementUseCase {
-    ScheduledTask create(CreateTaskCommand command);
+    /**
+     * Tạo task (kèm job definition mới nếu có). Mọi kiểm tra chạy trước khi ghi; kích hoạt Quartz lỗi không
+     * làm mất task — xem {@link CreateTaskResult}.
+     */
+    CreateTaskResult create(CreateTaskCommand command);
 
     void start(UUID taskId);
 
