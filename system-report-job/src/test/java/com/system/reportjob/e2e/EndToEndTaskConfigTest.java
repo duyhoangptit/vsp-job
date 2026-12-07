@@ -34,7 +34,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-/** Cấu hình task đầu-cuối (security tắt): preview, tạo kèm definition mới, sửa task đang PAUSED. */
+/** Cấu hình task đầu-cuối (security bật, JWT đủ quyền job.*): preview, tạo kèm definition mới, sửa task đang PAUSED. */
 @SpringBootTest
 @ActiveProfiles("test")
 @Testcontainers
