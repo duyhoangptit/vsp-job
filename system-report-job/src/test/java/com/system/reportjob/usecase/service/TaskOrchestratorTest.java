@@ -551,8 +551,12 @@ class TaskOrchestratorTest {
     }
 
     private ScheduledTask stubExisting(UUID taskId) {
-        UUID defId = UUID.randomUUID();
-        ScheduledTask existing = existingTask(taskId, defId);
+        return stubExisting(existingTask(taskId, UUID.randomUUID()));
+    }
+
+    private ScheduledTask stubExisting(ScheduledTask existing) {
+        UUID taskId = existing.id();
+        UUID defId = existing.jobDefinitionId();
         // Hành xử như repository: findById trả bản đã lưu gần nhất.
         java.util.concurrent.atomic.AtomicReference<ScheduledTask> stored =
                 new java.util.concurrent.atomic.AtomicReference<>(existing);
@@ -711,5 +715,48 @@ class TaskOrchestratorTest {
         } finally {
             java.util.TimeZone.setDefault(original);
         }
+    }
+
+    private ScheduledTask existingWithTimezone(UUID taskId, String timezoneId) {
+        return new ScheduledTask(
+                taskId,
+                "daily-report",
+                "reports",
+                UUID.randomUUID(),
+                new TriggerDefinition.Simple(60, 10),
+                "bankHolidays",
+                timezoneId,
+                5,
+                "desc");
+    }
+
+    // Form sửa gửi "UTC" cho task cũ lưu null: cùng múi giờ, không được dựng lại trigger (reset số lần lặp).
+    @Test
+    void updateWithNullToUtcTimezoneDoesNotReschedule() {
+        UUID taskId = UUID.randomUUID();
+        ScheduledTask existing = stubExisting(existingWithTimezone(taskId, null));
+
+        orchestrator.update(
+                taskId,
+                new UpdateTaskCommand(
+                        existing.name(), existing.group(), existing.trigger(), "UTC", 5, existing.description()));
+
+        verify(schedulerGatewayPort, never()).rescheduleTask(any());
+        verify(schedulerGatewayPort, never()).renameTask(any(), any());
+        verify(taskRepositoryPort).save(argThat(t -> "UTC".equals(t.timezoneId())));
+    }
+
+    @Test
+    void updateWithBlankToNullTimezoneDoesNotReschedule() {
+        UUID taskId = UUID.randomUUID();
+        ScheduledTask existing = stubExisting(existingWithTimezone(taskId, ""));
+
+        orchestrator.update(
+                taskId,
+                new UpdateTaskCommand(
+                        existing.name(), existing.group(), existing.trigger(), null, 5, existing.description()));
+
+        verify(schedulerGatewayPort, never()).rescheduleTask(any());
+        verify(schedulerGatewayPort, never()).renameTask(any(), any());
     }
 }

@@ -20,6 +20,7 @@ import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TaskDetail;
 import com.system.reportjob.domain.model.TaskExecutionRecord;
 import com.system.reportjob.domain.model.TaskOverview;
+import com.system.reportjob.domain.model.TaskTimezone;
 import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.shared.common.ErrorDetails;
@@ -139,12 +140,22 @@ public class TaskOrchestrator implements TaskManagementUseCase {
 
         // Chỉ dựng lại trigger khi lịch đổi: dựng lại sẽ reset số lần lặp của SIMPLE, dời mốc CALENDAR_INTERVAL.
         if (!Objects.equals(current.trigger(), saved.trigger())
-                || !Objects.equals(current.timezoneId(), saved.timezoneId())) {
+                || !sameZone(current.timezoneId(), saved.timezoneId())) {
             schedulerGatewayPort.rescheduleTask(saved);
         } else if (!Objects.equals(current.name(), saved.name())) {
             schedulerGatewayPort.renameTask(saved.id(), saved.name());
         }
         return getOverview(taskId);
+    }
+
+    /**
+     * So múi giờ theo nghĩa, không theo chuỗi: null, "" và "UTC" đều là UTC — form sửa gửi "UTC" cho task cũ lưu
+     * null không được coi là đổi lịch.
+     */
+    private static boolean sameZone(String a, String b) {
+        return TaskTimezone.resolve(a)
+                .normalized()
+                .equals(TaskTimezone.resolve(b).normalized());
     }
 
     /** Kiểm tra lịch của task trước khi ghi bất cứ thứ gì (dùng chung cho tạo và sửa). */
