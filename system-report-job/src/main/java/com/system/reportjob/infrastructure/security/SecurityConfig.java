@@ -97,7 +97,7 @@ public class SecurityConfig {
                             .hasAuthority(JobPermissions.TASK_OPERATE)
                             .requestMatchers(HttpMethod.PUT, "/api/tasks/pause/*", "/api/tasks/resume/*")
                             .hasAuthority(JobPermissions.TASK_OPERATE)
-                            .requestMatchers(HttpMethod.POST, "/api/tasks")
+                            .requestMatchers(HttpMethod.POST, "/api/tasks", "/api/tasks/schedule-preview")
                             .hasAuthority(JobPermissions.TASK_MANAGE)
                             .requestMatchers(HttpMethod.DELETE, "/api/tasks/*")
                             .hasAuthority(JobPermissions.TASK_MANAGE)

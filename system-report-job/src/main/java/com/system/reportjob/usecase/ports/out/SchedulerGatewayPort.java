@@ -1,9 +1,12 @@
 package com.system.reportjob.usecase.ports.out;
 
+import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import com.system.reportjob.domain.model.FireTimes;
 import com.system.reportjob.domain.model.ScheduledTask;
+import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
 
 public interface SchedulerGatewayPort {
@@ -26,4 +29,7 @@ public interface SchedulerGatewayPort {
 
     /** Lần bắn trước/sau của task; cả hai null nếu task chưa lên lịch. */
     FireTimes getFireTimes(UUID taskId);
+
+    /** Tính {@code count} mốc chạy kế tiếp của trigger kể từ bây giờ; không chạm vào scheduler. */
+    List<Instant> previewFireTimes(TriggerDefinition trigger, String timezoneId, int count);
 }

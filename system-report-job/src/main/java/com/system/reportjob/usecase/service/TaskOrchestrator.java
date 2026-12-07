@@ -17,8 +17,10 @@ import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TaskDetail;
 import com.system.reportjob.domain.model.TaskExecutionRecord;
 import com.system.reportjob.domain.model.TaskOverview;
+import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.usecase.ports.in.CreateTaskCommand;
+import com.system.reportjob.usecase.ports.in.SchedulePreview;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
 import com.system.reportjob.usecase.ports.out.JobDefinitionRepositoryPort;
 import com.system.reportjob.usecase.ports.out.SchedulerGatewayPort;
@@ -27,6 +29,8 @@ import com.system.reportjob.usecase.ports.out.TaskRepositoryPort;
 
 @Service
 public class TaskOrchestrator implements TaskManagementUseCase {
+
+    private static final int MAX_PREVIEW_COUNT = 20;
 
     private final TaskRepositoryPort taskRepositoryPort;
     private final JobDefinitionRepositoryPort jobDefinitionRepositoryPort;
@@ -179,5 +183,16 @@ public class TaskOrchestrator implements TaskManagementUseCase {
 
     private ScheduledTask requireTask(UUID taskId) {
         return taskRepositoryPort.findById(taskId).orElseThrow(() -> new TaskNotFoundException(taskId));
+    }
+
+    @Override
+    public SchedulePreview previewSchedule(TriggerDefinition trigger, String timezoneId, int count) {
+        if (count < 1 || count > MAX_PREVIEW_COUNT) {
+            throw new IllegalArgumentException("count phải trong khoảng 1-" + MAX_PREVIEW_COUNT);
+        }
+        ScheduleRules.requireSupportedTimezone(trigger, timezoneId);
+        return new SchedulePreview(
+                schedulerGatewayPort.previewFireTimes(trigger, timezoneId, count),
+                ScheduleRules.effectiveZone(trigger, timezoneId));
     }
 }

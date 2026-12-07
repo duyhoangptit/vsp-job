@@ -2,6 +2,7 @@ package com.system.reportjob.infrastructure.scheduler;
 
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -12,12 +13,16 @@ import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
 import org.quartz.Trigger;
+import org.quartz.TriggerKey;
+import org.quartz.TriggerUtils;
+import org.quartz.spi.OperableTrigger;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.system.reportjob.domain.exception.TaskNotScheduledException;
 import com.system.reportjob.domain.model.FireTimes;
 import com.system.reportjob.domain.model.ScheduledTask;
+import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerSource;
 import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.usecase.ports.out.SchedulerGatewayPort;
@@ -136,6 +141,15 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
         } catch (SchedulerException e) {
             throw new IllegalStateException("Không thể lấy giờ chạy của task " + taskId, e);
         }
+    }
+
+    @Override
+    public List<Instant> previewFireTimes(TriggerDefinition trigger, String timezoneId, int count) {
+        OperableTrigger preview =
+                (OperableTrigger) triggerFactory.buildFor(TriggerKey.triggerKey("preview"), trigger, timezoneId);
+        return TriggerUtils.computeFireTimes(preview, null, count).stream()
+                .map(Date::toInstant)
+                .toList();
     }
 
     private static Instant toInstant(Date date) {

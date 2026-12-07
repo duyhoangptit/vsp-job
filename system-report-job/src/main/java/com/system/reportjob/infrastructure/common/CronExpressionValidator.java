@@ -20,6 +20,12 @@ public class CronExpressionValidator implements ConstraintValidator<ValidCron, S
             parser.parse(value).validate();
             return true;
         } catch (IllegalArgumentException e) {
+            if (value.trim().split("\\s+").length == 5) {
+                context.disableDefaultConstraintViolation();
+                context.buildConstraintViolationWithTemplate(
+                                "Cron Quartz cần 6–7 trường, bắt đầu bằng giây (vd 0 0 8 ? * MON)")
+                        .addConstraintViolation();
+            }
             return false;
         }
     }

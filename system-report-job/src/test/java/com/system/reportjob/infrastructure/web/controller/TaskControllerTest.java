@@ -40,6 +40,7 @@ import com.system.reportjob.infrastructure.common.GlobalExceptionHandler;
 import com.system.reportjob.infrastructure.security.JobPermissions;
 import com.system.reportjob.infrastructure.security.SecurityConfig;
 import com.system.reportjob.presentation.controller.TaskController;
+import com.system.reportjob.usecase.ports.in.SchedulePreview;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
 
 @WebMvcTest(TaskController.class)
@@ -295,5 +296,96 @@ class TaskControllerTest {
                         .with(as(JobPermissions.TASK_VIEW, JobPermissions.DEFINITION_MANAGE)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.jobDefinition.expression").value("{\"url\":\"x\"}"));
+    }
+
+    @Test
+    void previewReturnsFireTimesAndEffectiveTimezone() throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), eq("Asia/Ho_Chi_Minh"), eq(2)))
+                .thenReturn(new SchedulePreview(
+                        List.of(Instant.parse("2026-12-07T01:00:00Z"), Instant.parse("2026-12-14T01:00:00Z")),
+                        java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+
+        mockMvc.perform(
+                        post("/api/tasks/schedule-preview")
+                                .with(as(JobPermissions.TASK_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+								{"triggerType":"CRON","cronExpression":"0 0 8 ? * MON",
+								"timezoneId":"Asia/Ho_Chi_Minh","count":2}
+								"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fireTimes[0]").value("2026-12-07T01:00:00Z"))
+                .andExpect(jsonPath("$.data.effectiveTimezoneId").value("Asia/Ho_Chi_Minh"));
+    }
+
+    @Test
+    void previewDefaultsCountToFive() throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), any(), eq(5)))
+                .thenReturn(new SchedulePreview(List.of(), java.time.ZoneOffset.UTC));
+
+        mockMvc.perform(post("/api/tasks/schedule-preview")
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"triggerType\":\"SIMPLE\",\"intervalInSeconds\":60,\"repeatCount\":-1}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.effectiveTimezoneId").value("Z"));
+    }
+
+    @Test
+    void previewRejectsUnixFiveFieldCron() throws Exception {
+        mockMvc.perform(post("/api/tasks/schedule-preview")
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"triggerType\":\"CRON\",\"cronExpression\":\"0 8 * * 1\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("giây")));
+    }
+
+    @Test
+    void previewRejectsCountAboveTwenty() throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), any(), eq(21)))
+                .thenThrow(new IllegalArgumentException("count phải trong khoảng 1-20"));
+
+        mockMvc.perform(post("/api/tasks/schedule-preview")
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"triggerType\":\"CRON\",\"cronExpression\":\"0 0 8 ? * MON\",\"count\":21}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("count")));
+    }
+
+    @Test
+    void previewRejectsUnknownTimezone() throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), eq("GMT+7 Ha Noi"), eq(5)))
+                .thenThrow(new IllegalArgumentException("timezoneId không hợp lệ: GMT+7 Ha Noi"));
+
+        mockMvc.perform(
+                        post("/api/tasks/schedule-preview")
+                                .with(as(JobPermissions.TASK_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"triggerType\":\"CRON\",\"cronExpression\":\"0 0 8 ? * MON\",\"timezoneId\":\"GMT+7 Ha Noi\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("timezoneId")));
+    }
+
+    @Test
+    void previewRejectsDailyIntervalInOtherTimezone() throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), eq("America/New_York"), eq(5)))
+                .thenThrow(new IllegalArgumentException(
+                        "DAILY_TIME_INTERVAL chạy theo múi giờ server (UTC); dùng CRON nếu cần múi giờ khác"));
+
+        mockMvc.perform(
+                        post("/api/tasks/schedule-preview")
+                                .with(as(JobPermissions.TASK_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+								{"triggerType":"DAILY_TIME_INTERVAL","startingDailyAt":"08:00:00",
+								"endingDailyAt":"09:00:00","intervalInMinutes":30,"timezoneId":"America/New_York"}
+								"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("múi giờ server")));
     }
 }

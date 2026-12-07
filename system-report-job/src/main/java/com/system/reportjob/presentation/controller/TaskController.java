@@ -21,15 +21,17 @@ import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TaskOverview;
 import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
-import com.system.reportjob.domain.model.TriggerType;
 import com.system.reportjob.infrastructure.common.ApiResponse;
 import com.system.reportjob.infrastructure.common.PageResponse;
 import com.system.reportjob.infrastructure.security.CurrentActor;
 import com.system.reportjob.infrastructure.security.JobPermissions;
 import com.system.reportjob.presentation.dto.request.CreateTaskRequest;
+import com.system.reportjob.presentation.dto.request.SchedulePreviewRequest;
+import com.system.reportjob.presentation.dto.response.SchedulePreviewResponse;
 import com.system.reportjob.presentation.dto.response.TaskDetailResponse;
 import com.system.reportjob.presentation.dto.response.TaskOverviewResponse;
 import com.system.reportjob.presentation.dto.response.TaskResponse;
+import com.system.reportjob.presentation.mapper.TriggerRequestMapper;
 import com.system.reportjob.usecase.ports.in.CreateTaskCommand;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
 
@@ -41,6 +43,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 @Tag(name = "Task", description = "Task management")
 @SecurityRequirement(name = "bearerAuth")
 public class TaskController {
+
+    private static final int DEFAULT_PREVIEW_COUNT = 5;
 
     private final TaskManagementUseCase taskManagementUseCase;
 
@@ -99,22 +103,34 @@ public class TaskController {
         return ApiResponse.ok();
     }
 
+    @PostMapping("/schedule-preview")
+    public ApiResponse<SchedulePreviewResponse> schedulePreview(@RequestBody @Valid SchedulePreviewRequest request) {
+        TriggerDefinition trigger = TriggerRequestMapper.toTrigger(
+                request.triggerType(),
+                request.cronExpression(),
+                request.intervalInSeconds(),
+                request.repeatCount(),
+                request.intervalInDays(),
+                request.intervalInMinutes(),
+                request.startingDailyAt(),
+                request.endingDailyAt(),
+                request.startAt());
+        int count = request.count() == null ? DEFAULT_PREVIEW_COUNT : request.count();
+        return ApiResponse.ok(SchedulePreviewResponse.from(
+                taskManagementUseCase.previewSchedule(trigger, request.timezoneId(), count)));
+    }
+
     private CreateTaskCommand toCommand(CreateTaskRequest request) {
-        TriggerType triggerType = request.triggerType();
-        TriggerDefinition trigger =
-                switch (triggerType) {
-                    case CRON -> new TriggerDefinition.Cron(
-                            require(request.cronExpression(), "cronExpression", triggerType));
-                    case SIMPLE -> new TriggerDefinition.Simple(
-                            require(request.intervalInSeconds(), "intervalInSeconds", triggerType),
-                            require(request.repeatCount(), "repeatCount", triggerType));
-                    case CALENDAR_INTERVAL -> new TriggerDefinition.CalendarInterval(
-                            require(request.intervalInDays(), "intervalInDays", triggerType));
-                    case DAILY_TIME_INTERVAL -> new TriggerDefinition.DailyTimeInterval(
-                            require(request.startingDailyAt(), "startingDailyAt", triggerType),
-                            require(request.endingDailyAt(), "endingDailyAt", triggerType),
-                            require(request.intervalInMinutes(), "intervalInMinutes", triggerType));
-                };
+        TriggerDefinition trigger = TriggerRequestMapper.toTrigger(
+                request.triggerType(),
+                request.cronExpression(),
+                request.intervalInSeconds(),
+                request.repeatCount(),
+                request.intervalInDays(),
+                request.intervalInMinutes(),
+                request.startingDailyAt(),
+                request.endingDailyAt(),
+                request.startAt());
         return new CreateTaskCommand(
                 request.name(),
                 request.group(),
@@ -124,13 +140,5 @@ public class TaskController {
                 request.timezoneId(),
                 request.priority(),
                 request.description());
-    }
-
-    /** Các field payload của trigger là optional trong DTO — thiếu thì trả 400 thay vì NPE/500. */
-    private static <T> T require(T value, String field, TriggerType triggerType) {
-        if (value == null) {
-            throw new IllegalArgumentException(field + " là bắt buộc với triggerType " + triggerType);
-        }
-        return value;
     }
 }

@@ -2,6 +2,7 @@ package com.system.reportjob.infrastructure.security;
 
 import static com.system.reportjob.infrastructure.security.JobPermissions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.HttpMethod.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -16,6 +17,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -40,6 +42,7 @@ import com.system.reportjob.presentation.controller.TaskController;
 import com.system.reportjob.presentation.controller.TaskHistoryController;
 import com.system.reportjob.usecase.ports.in.CompanyPgpKeyConfigUseCase;
 import com.system.reportjob.usecase.ports.in.JobDefinitionUseCase;
+import com.system.reportjob.usecase.ports.in.SchedulePreview;
 import com.system.reportjob.usecase.ports.in.TaskHistoryQueryUseCase;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
 
@@ -101,6 +104,19 @@ class SecurityConfigTest {
         when(companyPgpKeyConfigUseCase.list()).thenReturn(List.of());
 
         mockMvc.perform(request(method, path).with(token(UUID.randomUUID().toString(), perm)))
+                .andExpect(status().is(expected));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"job.task.manage,200", "job.task.operate,403", "job.task.view,403"})
+    void schedulePreviewRequiresTaskManage(String perm, int expected) throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), any(), anyInt()))
+                .thenReturn(new SchedulePreview(List.of(), java.time.ZoneOffset.UTC));
+
+        mockMvc.perform(request(POST, "/api/tasks/schedule-preview")
+                        .with(token(UUID.randomUUID().toString(), perm))
+                        .contentType("application/json")
+                        .content("{\"triggerType\":\"SIMPLE\",\"intervalInSeconds\":60,\"repeatCount\":-1}"))
                 .andExpect(status().is(expected));
     }
 

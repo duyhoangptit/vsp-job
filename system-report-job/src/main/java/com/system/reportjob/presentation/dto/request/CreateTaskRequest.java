@@ -1,5 +1,6 @@
 package com.system.reportjob.presentation.dto.request;
 
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.UUID;
 
@@ -24,6 +25,7 @@ public record CreateTaskRequest(
         // Jackson đọc LocalTime từ chuỗi "HH:mm:ss"; mặc định springdoc lại mô tả là object
         @Schema(type = "string", format = "time", example = "08:00:00") LocalTime startingDailyAt,
         @Schema(type = "string", format = "time", example = "17:30:00") LocalTime endingDailyAt,
+        @Schema(type = "string", example = "2026-12-14T08:00:00") LocalDateTime startAt,
         String calendarName,
         String timezoneId,
         Integer priority,

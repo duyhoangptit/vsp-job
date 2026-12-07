@@ -8,6 +8,7 @@ import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TaskDetail;
 import com.system.reportjob.domain.model.TaskOverview;
+import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
 
 public interface TaskManagementUseCase {
@@ -40,4 +41,7 @@ public interface TaskManagementUseCase {
     PageResult<TaskOverview> searchOverview(String keyword, TriggerState state, Pageable pageable);
 
     TaskOverview getOverview(UUID taskId);
+
+    /** Xem trước {@code count} (1–20) mốc chạy kế tiếp của một cấu hình trigger, không lưu gì. */
+    SchedulePreview previewSchedule(TriggerDefinition trigger, String timezoneId, int count);
 }

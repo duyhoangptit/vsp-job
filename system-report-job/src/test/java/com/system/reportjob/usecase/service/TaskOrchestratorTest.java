@@ -309,4 +309,64 @@ class TaskOrchestratorTest {
         assertThat(overview.pausedBy()).isNull();
         assertThat(overview.lastRun()).isNull();
     }
+
+    @Test
+    void previewScheduleDelegatesToGatewayAndReportsRequestedZone() {
+        var trigger = new TriggerDefinition.Cron("0 0 8 ? * MON");
+        List<Instant> times = List.of(Instant.parse("2026-12-07T01:00:00Z"));
+        when(schedulerGatewayPort.previewFireTimes(trigger, "Asia/Ho_Chi_Minh", 1))
+                .thenReturn(times);
+
+        var preview = orchestrator.previewSchedule(trigger, "Asia/Ho_Chi_Minh", 1);
+
+        assertThat(preview.fireTimes()).isEqualTo(times);
+        assertThat(preview.effectiveZone()).isEqualTo(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+    }
+
+    @Test
+    void previewScheduleDefaultsToUtcWhenTimezoneBlank() {
+        var trigger = new TriggerDefinition.Simple(60, -1);
+        when(schedulerGatewayPort.previewFireTimes(trigger, null, 3)).thenReturn(List.of());
+
+        assertThat(orchestrator.previewSchedule(trigger, null, 3).effectiveZone())
+                .isEqualTo(ZoneOffset.UTC);
+    }
+
+    @Test
+    void previewScheduleRejectsCountOutsideOneToTwenty() {
+        var trigger = new TriggerDefinition.Simple(60, -1);
+
+        assertThatThrownBy(() -> orchestrator.previewSchedule(trigger, null, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> orchestrator.previewSchedule(trigger, null, 21))
+                .isInstanceOf(IllegalArgumentException.class);
+        verifyNoInteractions(schedulerGatewayPort);
+    }
+
+    @Test
+    void previewScheduleRejectsUnknownTimezone() {
+        assertThatThrownBy(() -> orchestrator.previewSchedule(new TriggerDefinition.Simple(60, -1), "Nowhere/Land", 3))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("timezoneId");
+    }
+
+    @Test
+    void previewScheduleRejectsDailyIntervalInOtherServerTimezone() {
+        var daily =
+                new TriggerDefinition.DailyTimeInterval(java.time.LocalTime.of(8, 0), java.time.LocalTime.of(9, 0), 30);
+        java.util.TimeZone original = java.util.TimeZone.getDefault();
+        try {
+            java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Asia/Ho_Chi_Minh"));
+
+            assertThatThrownBy(() -> orchestrator.previewSchedule(daily, "America/New_York", 3))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("múi giờ server (Asia/Ho_Chi_Minh)");
+            when(schedulerGatewayPort.previewFireTimes(daily, "Asia/Ho_Chi_Minh", 3))
+                    .thenReturn(List.of());
+            var preview = orchestrator.previewSchedule(daily, "Asia/Ho_Chi_Minh", 3);
+            assertThat(preview.effectiveZone()).isEqualTo(java.time.ZoneId.of("Asia/Ho_Chi_Minh"));
+        } finally {
+            java.util.TimeZone.setDefault(original);
+        }
+    }
 }
