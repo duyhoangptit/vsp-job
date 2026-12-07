@@ -903,6 +903,10 @@
           "description" : {
             "type" : "string"
           },
+          "priority" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
           "jobType" : {
             "type" : "string"
           },

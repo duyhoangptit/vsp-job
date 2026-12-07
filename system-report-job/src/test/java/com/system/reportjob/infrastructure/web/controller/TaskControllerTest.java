@@ -244,7 +244,7 @@ class TaskControllerTest {
 
     private static TaskOverview overview(UUID taskId, UUID defId, TriggerState state) {
         ScheduledTask task = new ScheduledTask(
-                taskId, "daily-report", "reports", defId, new TriggerDefinition.Cron("0 0 1 * * ?"), "UTC", 5, "d");
+                taskId, "daily-report", "reports", defId, new TriggerDefinition.Cron("0 0 1 * * ?"), "UTC", 7, "d");
         TaskExecutionRecord last = new TaskExecutionRecord(
                 UUID.randomUUID(),
                 taskId,
@@ -345,6 +345,7 @@ class TaskControllerTest {
         mockMvc.perform(get("/api/tasks/{id}", taskId).with(as(JobPermissions.TASK_VIEW, JobPermissions.TASK_OPERATE)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.task.state").value("NORMAL"))
+                .andExpect(jsonPath("$.data.task.priority").value(7))
                 .andExpect(jsonPath("$.data.triggerState").value("NORMAL"))
                 .andExpect(jsonPath("$.data.jobDefinition.jobType").value("HTTP_CALL"))
                 .andExpect(jsonPath("$.data.jobDefinition.expression").value(org.hamcrest.Matchers.nullValue()));
