@@ -6,6 +6,7 @@ public enum ErrorCode {
     EXECUTION_NOT_FOUND("execution.not_found"),
     JOB_DEFINITION_NOT_FOUND("job_definition.not_found"),
     JOB_DEFINITION_IN_USE("job_definition.in_use"),
+    JOB_TYPE_UNKNOWN("job_type.unknown"),
     CRON_INVALID("cron.invalid"),
     VALIDATION_ERROR("validation.error"),
     PGP_KEY_CONFIG_NOT_FOUND("pgp_key_config.not_found"),

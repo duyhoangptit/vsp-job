@@ -74,8 +74,13 @@ public class PayrollJobAction implements JobAction {
     }
 
     @Override
-    public boolean matches(String jobType) {
-        return "BANK_SALARY_PAYROLL".equals(jobType);
+    public String jobType() {
+        return "BANK_SALARY_PAYROLL";
+    }
+
+    @Override
+    public String sampleExpression() {
+        return "{\"companyCode\":\"<companyCode>\",\"csvDirectory\":\"/data/payroll\",\"countryCode\":\"VN\",\"branchId\":\"ALL\",\"payDayOfMonth\":19,\"pgpEncrypted\":false}";
     }
 
     @Override

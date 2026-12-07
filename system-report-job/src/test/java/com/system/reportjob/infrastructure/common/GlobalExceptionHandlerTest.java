@@ -10,6 +10,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 
+import com.system.reportjob.domain.exception.BusinessException;
+import com.system.reportjob.domain.exception.ErrorCode;
 import com.system.reportjob.domain.exception.JobDefinitionInUseException;
 import com.system.reportjob.domain.exception.JobDefinitionNotFoundException;
 import com.system.reportjob.domain.exception.PgpDecryptionFailedException;
@@ -37,6 +39,15 @@ class GlobalExceptionHandlerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
         assertThat(response.getBody().message()).contains(taskId.toString());
+    }
+
+    @Test
+    void mapsJobTypeUnknownTo400WithInterpolatedMessage() {
+        ResponseEntity<ApiResponse<Object>> response =
+                handler.handleBusinessException(new BusinessException(ErrorCode.JOB_TYPE_UNKNOWN, "NOPE"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody().message()).contains("NOPE");
     }
 
     @Test

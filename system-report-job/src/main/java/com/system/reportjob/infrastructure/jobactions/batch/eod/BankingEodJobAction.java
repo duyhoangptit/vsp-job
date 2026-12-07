@@ -51,8 +51,8 @@ public class BankingEodJobAction implements JobAction {
     }
 
     @Override
-    public boolean matches(String jobType) {
-        return "BANKING_EOD".equals(jobType);
+    public String jobType() {
+        return "BANKING_EOD";
     }
 
     @Override

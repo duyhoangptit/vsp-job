@@ -11,12 +11,14 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.system.reportjob.domain.exception.BusinessException;
 import com.system.reportjob.domain.exception.ErrorCode;
 import com.system.reportjob.domain.exception.JobDefinitionInUseException;
 import com.system.reportjob.domain.exception.JobDefinitionNotFoundException;
 import com.system.reportjob.domain.model.JobDefinition;
 import com.system.reportjob.usecase.ports.in.CreateJobDefinitionCommand;
 import com.system.reportjob.usecase.ports.in.UpdateJobDefinitionCommand;
+import com.system.reportjob.usecase.ports.out.JobActionExecutorPort;
 import com.system.reportjob.usecase.ports.out.JobDefinitionRepositoryPort;
 import com.system.reportjob.usecase.ports.out.TaskRepositoryPort;
 
@@ -24,13 +26,15 @@ class JobDefinitionServiceTest {
 
     private JobDefinitionRepositoryPort repositoryPort;
     private TaskRepositoryPort taskRepositoryPort;
+    private JobActionExecutorPort jobActionExecutorPort;
     private JobDefinitionService service;
 
     @BeforeEach
     void setUp() {
         repositoryPort = mock(JobDefinitionRepositoryPort.class);
         taskRepositoryPort = mock(TaskRepositoryPort.class);
-        service = new JobDefinitionService(repositoryPort, taskRepositoryPort);
+        jobActionExecutorPort = mock(JobActionExecutorPort.class);
+        service = new JobDefinitionService(repositoryPort, taskRepositoryPort, jobActionExecutorPort);
     }
 
     @Test
@@ -87,5 +91,41 @@ class JobDefinitionServiceTest {
                 .isEqualTo(ErrorCode.JOB_DEFINITION_IN_USE);
 
         verify(repositoryPort, never()).delete(any());
+    }
+
+    @Test
+    void blankExpressionIsTreatedAsNull() {
+        when(repositoryPort.save(any(JobDefinition.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        JobDefinition result = service.create(new CreateJobDefinitionCommand("ECHO", "   ", null));
+
+        assertThat(result.expression()).isNull();
+        verify(jobActionExecutorPort).validate("ECHO", null);
+    }
+
+    @Test
+    void createRejectsUnknownJobTypeWithoutSaving() {
+        doThrow(new BusinessException(ErrorCode.JOB_TYPE_UNKNOWN, "NOPE"))
+                .when(jobActionExecutorPort)
+                .validate("NOPE", "{}");
+
+        assertThatThrownBy(() -> service.create(new CreateJobDefinitionCommand("NOPE", "{}", null)))
+                .isInstanceOf(BusinessException.class);
+
+        verify(repositoryPort, never()).save(any());
+    }
+
+    @Test
+    void updateRejectsInvalidExpressionWithoutSaving() {
+        UUID id = UUID.randomUUID();
+        when(repositoryPort.findById(id)).thenReturn(Optional.of(new JobDefinition(id, "ECHO", "{}", null)));
+        doThrow(new BusinessException(ErrorCode.VALIDATION_ERROR, "x"))
+                .when(jobActionExecutorPort)
+                .validate("ECHO", "{bad");
+
+        assertThatThrownBy(() -> service.update(id, new UpdateJobDefinitionCommand("ECHO", "{bad", null)))
+                .isInstanceOf(BusinessException.class);
+
+        verify(repositoryPort, never()).save(any());
     }
 }
