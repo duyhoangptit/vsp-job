@@ -101,6 +101,8 @@ public class SecurityConfig {
                             .hasAuthority(JobPermissions.TASK_MANAGE)
                             .requestMatchers(HttpMethod.DELETE, "/api/tasks/*")
                             .hasAuthority(JobPermissions.TASK_MANAGE)
+                            .requestMatchers(HttpMethod.GET, "/api/job-definitions", "/api/job-definitions/**")
+                            .hasAnyAuthority(JobPermissions.TASK_MANAGE, JobPermissions.DEFINITION_MANAGE)
                             .requestMatchers(HttpMethod.POST, "/api/job-definitions", "/api/job-definitions/**")
                             .hasAuthority(JobPermissions.DEFINITION_MANAGE)
                             .requestMatchers(HttpMethod.PUT, "/api/job-definitions/**")

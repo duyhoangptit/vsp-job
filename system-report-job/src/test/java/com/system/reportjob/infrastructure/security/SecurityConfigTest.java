@@ -90,6 +90,10 @@ class SecurityConfigTest {
                 Arguments.of(DELETE, "/api/tasks/" + ID, TASK_MANAGE, 200),
                 Arguments.of(DELETE, "/api/job-definitions/" + ID, TASK_MANAGE, 403),
                 Arguments.of(DELETE, "/api/job-definitions/" + ID, DEFINITION_MANAGE, 200),
+                Arguments.of(GET, "/api/job-definitions", TASK_MANAGE, 200),
+                Arguments.of(GET, "/api/job-definitions", DEFINITION_MANAGE, 200),
+                Arguments.of(GET, "/api/job-definitions/job-types", TASK_MANAGE, 200),
+                Arguments.of(GET, "/api/job-definitions", TASK_VIEW, 403),
                 Arguments.of(GET, "/api/company-pgp-key-configs", PGP_KEY_VIEW, 200),
                 Arguments.of(DELETE, "/api/company-pgp-key-configs/ABC", PGP_KEY_VIEW, 403));
     }
@@ -101,6 +105,7 @@ class SecurityConfigTest {
                 .thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
         when(taskHistoryQueryUseCase.search(any(HistoryQuery.class), any()))
                 .thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
+        when(jobDefinitionUseCase.search(any(), any(), any())).thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
         when(companyPgpKeyConfigUseCase.list()).thenReturn(List.of());
 
         mockMvc.perform(request(method, path).with(token(UUID.randomUUID().toString(), perm)))

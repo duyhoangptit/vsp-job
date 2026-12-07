@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -16,6 +17,9 @@ import com.system.reportjob.domain.exception.ErrorCode;
 import com.system.reportjob.domain.exception.JobDefinitionInUseException;
 import com.system.reportjob.domain.exception.JobDefinitionNotFoundException;
 import com.system.reportjob.domain.model.JobDefinition;
+import com.system.reportjob.domain.model.JobDefinitionSummary;
+import com.system.reportjob.domain.model.JobTypeInfo;
+import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.usecase.ports.in.CreateJobDefinitionCommand;
 import com.system.reportjob.usecase.ports.in.UpdateJobDefinitionCommand;
 import com.system.reportjob.usecase.ports.out.JobActionExecutorPort;
@@ -127,5 +131,34 @@ class JobDefinitionServiceTest {
                 .isInstanceOf(BusinessException.class);
 
         verify(repositoryPort, never()).save(any());
+    }
+
+    @Test
+    void searchDelegatesToRepository() {
+        var pageable = org.springframework.data.domain.PageRequest.of(0, 5);
+        var expected = new PageResult<JobDefinitionSummary>(List.of(), 0, 5, 0, 0);
+        when(repositoryPort.search("k", "ECHO", pageable)).thenReturn(expected);
+
+        assertThat(service.search("k", "ECHO", pageable)).isSameAs(expected);
+    }
+
+    @Test
+    void getReturnsSummaryOrThrowsNotFound() {
+        UUID id = UUID.randomUUID();
+        var summary = new JobDefinitionSummary(new JobDefinition(id, "ECHO", "{}", null), 2);
+        when(repositoryPort.findSummaryById(id)).thenReturn(Optional.of(summary));
+        assertThat(service.get(id)).isEqualTo(summary);
+
+        UUID missing = UUID.randomUUID();
+        when(repositoryPort.findSummaryById(missing)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.get(missing)).isInstanceOf(JobDefinitionNotFoundException.class);
+    }
+
+    @Test
+    void jobTypesComeFromExecutorPort() {
+        var types = List.of(new JobTypeInfo("ECHO", "{}"));
+        when(jobActionExecutorPort.jobTypes()).thenReturn(types);
+
+        assertThat(service.jobTypes()).isEqualTo(types);
     }
 }
