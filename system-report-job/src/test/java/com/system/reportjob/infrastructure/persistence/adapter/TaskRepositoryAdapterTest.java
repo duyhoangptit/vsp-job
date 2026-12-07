@@ -98,6 +98,17 @@ class TaskRepositoryAdapterTest {
     }
 
     @Test
+    void savesAndReadsStartAtForCalendarInterval() {
+        var at = java.time.LocalDateTime.of(2026, 12, 8, 8, 0);
+        ScheduledTask saved = adapter.save(sample(new TriggerDefinition.CalendarInterval(2, at)));
+
+        var found = adapter.findById(saved.id()).orElseThrow();
+
+        assertThat(((TriggerDefinition.CalendarInterval) found.trigger()).startAt())
+                .isEqualTo(at);
+    }
+
+    @Test
     void searchFiltersByNameAndPaginates() {
         adapter.save(sample(new TriggerDefinition.Simple(60, 0)));
 

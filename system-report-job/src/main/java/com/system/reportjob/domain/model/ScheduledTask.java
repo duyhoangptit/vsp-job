@@ -19,6 +19,7 @@ public record ScheduledTask(
         if (jobDefinitionId == null) {
             throw new IllegalArgumentException("Task phải gắn với một JobDefinition");
         }
+        TaskTimezone.resolve(timezoneId);
     }
 
     /**

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 import org.junit.jupiter.api.Test;
@@ -72,5 +73,19 @@ class TriggerDefinitionTest {
                     new TriggerDefinition.DailyTimeInterval(LocalTime.of(9, 0), LocalTime.of(17, 0), 15);
                 })
                 .doesNotThrowAnyException();
+    }
+
+    @Test
+    void dailyIntervalRejectsEndBeforeStart() {
+        assertThatThrownBy(() -> new TriggerDefinition.DailyTimeInterval(LocalTime.of(17, 30), LocalTime.of(8, 0), 30))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("endingDailyAt");
+    }
+
+    @Test
+    void simpleKeepsStartAt() {
+        var at = LocalDateTime.of(2026, 12, 14, 8, 0);
+        assertThat(new TriggerDefinition.Simple(60, -1, at).startAt()).isEqualTo(at);
+        assertThat(new TriggerDefinition.Simple(60, -1).startAt()).isNull();
     }
 }

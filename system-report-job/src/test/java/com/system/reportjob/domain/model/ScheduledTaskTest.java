@@ -1,6 +1,7 @@
 package com.system.reportjob.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.UUID;
@@ -54,5 +55,29 @@ class ScheduledTaskTest {
                         null))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("JobDefinition");
+    }
+
+    private ScheduledTask task(String timezoneId) {
+        return new ScheduledTask(
+                UUID.randomUUID(),
+                "daily-report",
+                "reports",
+                UUID.randomUUID(),
+                new TriggerDefinition.Simple(60, 0),
+                timezoneId,
+                1,
+                null);
+    }
+
+    @Test
+    void rejectsUnknownTimezone() {
+        assertThatThrownBy(() -> task("GMT+7 Ha Noi"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("timezoneId");
+    }
+
+    @Test
+    void blankTimezoneIsAllowed() {
+        assertThatNoException().isThrownBy(() -> task(null));
     }
 }

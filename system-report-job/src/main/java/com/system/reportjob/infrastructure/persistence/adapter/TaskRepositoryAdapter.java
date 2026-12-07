@@ -108,8 +108,12 @@ public class TaskRepositoryAdapter implements TaskRepositoryPort {
             case TriggerDefinition.Simple s -> {
                 entity.setIntervalInSeconds(s.intervalInSeconds());
                 entity.setRepeatCount(s.repeatCount());
+                entity.setStartAt(s.startAt());
             }
-            case TriggerDefinition.CalendarInterval ci -> entity.setIntervalInDays(ci.intervalInDays());
+            case TriggerDefinition.CalendarInterval ci -> {
+                entity.setIntervalInDays(ci.intervalInDays());
+                entity.setStartAt(ci.startAt());
+            }
             case TriggerDefinition.DailyTimeInterval d -> {
                 entity.setStartingDailyAt(d.startingDailyAt());
                 entity.setEndingDailyAt(d.endingDailyAt());
@@ -123,8 +127,10 @@ public class TaskRepositoryAdapter implements TaskRepositoryPort {
         TriggerDefinition trigger =
                 switch (entity.getTriggerType()) {
                     case CRON -> new TriggerDefinition.Cron(entity.getCronExpression());
-                    case SIMPLE -> new TriggerDefinition.Simple(entity.getIntervalInSeconds(), entity.getRepeatCount());
-                    case CALENDAR_INTERVAL -> new TriggerDefinition.CalendarInterval(entity.getIntervalInDays());
+                    case SIMPLE -> new TriggerDefinition.Simple(
+                            entity.getIntervalInSeconds(), entity.getRepeatCount(), entity.getStartAt());
+                    case CALENDAR_INTERVAL -> new TriggerDefinition.CalendarInterval(
+                            entity.getIntervalInDays(), entity.getStartAt());
                     case DAILY_TIME_INTERVAL -> new TriggerDefinition.DailyTimeInterval(
                             entity.getStartingDailyAt(), entity.getEndingDailyAt(), entity.getIntervalInMinutes());
                 };
