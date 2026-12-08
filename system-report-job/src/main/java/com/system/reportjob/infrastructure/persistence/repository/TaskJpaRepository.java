@@ -1,6 +1,8 @@
 package com.system.reportjob.infrastructure.persistence.repository;
 
 import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.domain.Page;
@@ -17,6 +19,11 @@ public interface TaskJpaRepository extends JpaRepository<TaskEntity, UUID> {
     Page<TaskEntity> findByNameContainingIgnoreCase(String name, Pageable pageable);
 
     boolean existsByJobDefinitionId(UUID jobDefinitionId);
+
+    /** Số task chưa xoá mềm theo definition, một truy vấn cho cả lô: mỗi phần tử là [jobDefinitionId, count]. */
+    @Query(
+            "select t.jobDefinitionId, count(t) from TaskEntity t where t.jobDefinitionId in :ids group by t.jobDefinitionId")
+    List<Object[]> countByJobDefinitionIds(@Param("ids") Collection<UUID> ids);
 
     @Transactional
     @Modifying(flushAutomatically = true, clearAutomatically = true)

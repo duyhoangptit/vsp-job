@@ -118,6 +118,7 @@ These read like they might be bugs/gaps but are intentional — see spec §8 bef
   | `job.task.view` | `GET /api/tasks/**`, `GET /api/task-history/**` |
   | `job.task.operate` | start, trigger-now, pause, resume |
   | `job.task.manage` | create / delete task |
+  | `job.task.manage` (additions) | also `PUT /api/tasks/{id}` and `POST /api/tasks/schedule-preview`; `GET /api/job-definitions/**` for `job.task.manage` or `job.definition.manage` (`expression` is null without `job.definition.manage`); `POST /api/tasks` with `newJobDefinition` additionally requires `job.definition.manage` |
   | `job.definition.manage` | job-definition write APIs; also reveals `jobDefinition.expression` in task detail (hidden = null otherwise) |
   | `job.pgp_key.view` / `job.pgp_key.manage` | company PGP key config read / write |
 
@@ -182,3 +183,32 @@ Regenerate the OpenAPI JSON the frontend builds its client from (opt-in, needs D
 ```bash
 mvn test -Dtest=OpenApiDocumentationTest -Dopenapi.dump=$PWD/../docs/superpowers/specs/job-api-docs.json
 ```
+
+## Timezones, `startAt` and task edits
+
+- `timezoneId` blank = UTC. CRON and CALENDAR_INTERVAL honour it. DAILY_TIME_INTERVAL always runs in
+  the server/JVM zone (Quartz 2.5.2 has no API for another), so create / update / `schedule-preview`
+  reject (400) any other zone. `startAt` (local date-time in `timezoneId`) applies to SIMPLE and
+  CALENDAR_INTERVAL.
+- A `startAt` already in the past is rolled forward by `QuartzTriggerFactory` (preview and real trigger) to the
+  first aligned instant >= now: CALENDAR_INTERVAL by whole `intervalInDays` steps in the task zone (time of day
+  kept across DST), SIMPLE by whole `intervalInSeconds` steps with a finite `repeatCount` reduced by the skipped
+  steps. Without it Quartz previews past dates and CALENDAR_INTERVAL's SMART misfire (FIRE_ONCE_NOW) runs the job
+  immediately on every schedule edit / Start. A finite SIMPLE with no runs left previews empty, and create / update
+  reject any schedule whose preview is empty (400 "Lịch không còn lần chạy nào") before writing.
+- An invalid stored `timezoneId` is only rejected on write paths (create / update / preview); `ScheduledTask` itself
+  accepts it so a legacy bad row stays readable and listable.
+- `PUT /api/tasks/{id}` rebuilds the Quartz trigger only when trigger fields or timezone change; a
+  PAUSED task stays PAUSED. A priority-only edit takes effect on the next schedule change or start.
+  A task whose trigger already completed reads state NONE and is not re-armed by an edit — use Start.
+
+**Deploy note for the release carrying V15:** (a) existing DAILY_TIME_INTERVAL / CALENDAR_INTERVAL
+tasks with a non-blank `timezoneId` change their run time when their schedule is edited or they are
+started again; (b) `ScheduledTask` now rejects an invalid `timezoneId`, so before deploying run
+`SELECT id, name, timezone_id FROM tasks WHERE timezone_id IS NOT NULL AND is_deleted = false` and
+fix any value that is not a valid `java.time.ZoneId` (one bad row would break task listing).
+(Later amended: the constructor check was removed, so a bad row no longer breaks listing — but it still cannot be started or
+rescheduled until fixed, so run the query anyway.)
+
+**Deploy note — DAILY_TIME_INTERVAL follows the JVM/container zone:** changing the container `TZ` /
+`user.timezone` shifts the run time of every DAILY_TIME_INTERVAL task.

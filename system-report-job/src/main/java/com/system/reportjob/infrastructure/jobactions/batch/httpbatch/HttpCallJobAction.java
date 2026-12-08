@@ -50,8 +50,13 @@ public class HttpCallJobAction implements JobAction {
     }
 
     @Override
-    public boolean matches(String jobType) {
-        return "HTTP_CALL".equals(jobType);
+    public String jobType() {
+        return "HTTP_CALL";
+    }
+
+    @Override
+    public String sampleExpression() {
+        return "{\"url\":\"https://example.invalid/api/ping\",\"method\":\"GET\",\"headers\":{\"Authorization\":\"Bearer <token>\"}}";
     }
 
     @Override

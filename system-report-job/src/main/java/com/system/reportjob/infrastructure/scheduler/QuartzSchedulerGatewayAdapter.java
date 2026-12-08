@@ -2,6 +2,7 @@ package com.system.reportjob.infrastructure.scheduler;
 
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -12,12 +13,16 @@ import org.quartz.JobKey;
 import org.quartz.Scheduler;
 import org.quartz.SchedulerException;
 import org.quartz.Trigger;
+import org.quartz.TriggerKey;
+import org.quartz.TriggerUtils;
+import org.quartz.spi.OperableTrigger;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.system.reportjob.domain.exception.TaskNotScheduledException;
 import com.system.reportjob.domain.model.FireTimes;
 import com.system.reportjob.domain.model.ScheduledTask;
+import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerSource;
 import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.shared.common.logging.TraceIdFilter;
@@ -43,18 +48,56 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
     @Override
     @Transactional
     public void scheduleTask(ScheduledTask task) {
-        JobDetail jobDetail = JobBuilder.newJob(ScheduledJobExecutor.class)
-                .withIdentity(QuartzIdentifiers.jobKey(task.id()))
-                .usingJobData("taskId", task.id().toString())
-                .usingJobData("taskName", task.name())
-                .storeDurably()
-                .build();
         Trigger trigger = triggerFactory.build(task);
         try {
-            scheduler.scheduleJob(jobDetail, Set.of(trigger), true);
+            scheduler.scheduleJob(jobDetail(task.id(), task.name()), Set.of(trigger), true);
         } catch (SchedulerException e) {
             throw new IllegalStateException("Không thể lên lịch task " + task.id(), e);
         }
+    }
+
+    @Override
+    @Transactional
+    public void rescheduleTask(ScheduledTask task) {
+        TriggerState before = getTriggerState(task.id());
+        if (before == TriggerState.NONE) {
+            return;
+        }
+        TriggerKey triggerKey = QuartzIdentifiers.triggerKey(task.id());
+        try {
+            scheduler.addJob(jobDetail(task.id(), task.name()), true);
+            scheduler.rescheduleJob(triggerKey, triggerFactory.build(task));
+            if (before == TriggerState.PAUSED) {
+                // Cùng transaction (khoá TRIGGER_ACCESS giữ tới commit): scheduler không thể bắt trigger mới
+                // ở trạng thái WAITING trước khi lệnh pause có hiệu lực.
+                scheduler.pauseTrigger(triggerKey);
+            }
+        } catch (SchedulerException e) {
+            throw new IllegalStateException("Không thể dựng lại lịch task " + task.id(), e);
+        }
+    }
+
+    @Override
+    @Transactional
+    public void renameTask(UUID taskId, String name) {
+        if (getTriggerState(taskId) == TriggerState.NONE) {
+            return;
+        }
+        try {
+            // addJob(replace=true) chỉ ghi lại JobDetail; trigger (mốc fire, số lần đã lặp, trạng thái) giữ nguyên.
+            scheduler.addJob(jobDetail(taskId, name), true);
+        } catch (SchedulerException e) {
+            throw new IllegalStateException("Không thể đổi tên task " + taskId, e);
+        }
+    }
+
+    private static JobDetail jobDetail(UUID taskId, String taskName) {
+        return JobBuilder.newJob(ScheduledJobExecutor.class)
+                .withIdentity(QuartzIdentifiers.jobKey(taskId))
+                .usingJobData("taskId", taskId.toString())
+                .usingJobData("taskName", taskName)
+                .storeDurably()
+                .build();
     }
 
     @Override
@@ -141,6 +184,19 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
         } catch (SchedulerException e) {
             throw new IllegalStateException("Không thể lấy giờ chạy của task " + taskId, e);
         }
+    }
+
+    @Override
+    public List<Instant> previewFireTimes(TriggerDefinition trigger, String timezoneId, int count) {
+        OperableTrigger preview;
+        try {
+            preview = (OperableTrigger) triggerFactory.buildFor(TriggerKey.triggerKey("preview"), trigger, timezoneId);
+        } catch (ScheduleExhaustedException e) {
+            return List.of();
+        }
+        return TriggerUtils.computeFireTimes(preview, null, count).stream()
+                .map(Date::toInstant)
+                .toList();
     }
 
     private static Instant toInstant(Date date) {

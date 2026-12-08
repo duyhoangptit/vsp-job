@@ -22,6 +22,102 @@
     "description" : "Quản lý PGP key theo company, dùng để decrypt file trước khi xử lý"
   } ],
   "paths" : {
+    "/api/tasks/{id}" : {
+      "get" : {
+        "tags" : [ "Task" ],
+        "operationId" : "detail",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseTaskDetailResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      },
+      "put" : {
+        "tags" : [ "Task" ],
+        "operationId" : "update",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UpdateTaskRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseTaskOverviewResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      },
+      "delete" : {
+        "tags" : [ "Task" ],
+        "operationId" : "delete",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseVoid"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      }
+    },
     "/api/tasks/resume/{id}" : {
       "put" : {
         "tags" : [ "Task" ],
@@ -83,9 +179,37 @@
       }
     },
     "/api/job-definitions/{id}" : {
+      "get" : {
+        "tags" : [ "Job definition" ],
+        "operationId" : "get",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string",
+            "format" : "uuid"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseJobDefinitionListItemResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      },
       "put" : {
         "tags" : [ "Job definition" ],
-        "operationId" : "update",
+        "operationId" : "update_1",
         "parameters" : [ {
           "name" : "id",
           "in" : "path",
@@ -123,7 +247,7 @@
       },
       "delete" : {
         "tags" : [ "Job definition" ],
-        "operationId" : "delete",
+        "operationId" : "delete_1",
         "parameters" : [ {
           "name" : "id",
           "in" : "path",
@@ -153,7 +277,7 @@
     "/api/company-pgp-key-configs/{companyCode}" : {
       "get" : {
         "tags" : [ "Company PGP key config" ],
-        "operationId" : "get",
+        "operationId" : "get_1",
         "parameters" : [ {
           "name" : "companyCode",
           "in" : "path",
@@ -180,7 +304,7 @@
       },
       "put" : {
         "tags" : [ "Company PGP key config" ],
-        "operationId" : "update_1",
+        "operationId" : "update_2",
         "parameters" : [ {
           "name" : "companyCode",
           "in" : "path",
@@ -217,7 +341,7 @@
       },
       "delete" : {
         "tags" : [ "Company PGP key config" ],
-        "operationId" : "delete_1",
+        "operationId" : "delete_2",
         "parameters" : [ {
           "name" : "companyCode",
           "in" : "path",
@@ -263,7 +387,7 @@
             "content" : {
               "*/*" : {
                 "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseTaskResponse"
+                  "$ref" : "#/components/schemas/ApiResponseCreateTaskResponse"
                 }
               }
             }
@@ -334,7 +458,79 @@
         } ]
       }
     },
+    "/api/tasks/schedule-preview" : {
+      "post" : {
+        "tags" : [ "Task" ],
+        "operationId" : "schedulePreview",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SchedulePreviewRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseSchedulePreviewResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      }
+    },
     "/api/job-definitions" : {
+      "get" : {
+        "tags" : [ "Job definition" ],
+        "operationId" : "search",
+        "parameters" : [ {
+          "name" : "keyword",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "jobType",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "pageable",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "$ref" : "#/components/schemas/Pageable"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponsePageResponseJobDefinitionListItemResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      },
       "post" : {
         "tags" : [ "Job definition" ],
         "operationId" : "create_1",
@@ -415,68 +611,10 @@
         } ]
       }
     },
-    "/api/tasks/{id}" : {
-      "get" : {
-        "tags" : [ "Task" ],
-        "operationId" : "detail",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseTaskDetailResponse"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "bearerAuth" : [ ]
-        } ]
-      },
-      "delete" : {
-        "tags" : [ "Task" ],
-        "operationId" : "delete_2",
-        "parameters" : [ {
-          "name" : "id",
-          "in" : "path",
-          "required" : true,
-          "schema" : {
-            "type" : "string",
-            "format" : "uuid"
-          }
-        } ],
-        "responses" : {
-          "200" : {
-            "description" : "OK",
-            "content" : {
-              "*/*" : {
-                "schema" : {
-                  "$ref" : "#/components/schemas/ApiResponseVoid"
-                }
-              }
-            }
-          }
-        },
-        "security" : [ {
-          "bearerAuth" : [ ]
-        } ]
-      }
-    },
     "/api/tasks/search" : {
       "get" : {
         "tags" : [ "Task" ],
-        "operationId" : "search",
+        "operationId" : "search_1",
         "parameters" : [ {
           "name" : "keyword",
           "in" : "query",
@@ -550,7 +688,7 @@
     "/api/task-history/search" : {
       "get" : {
         "tags" : [ "Task history" ],
-        "operationId" : "search_1",
+        "operationId" : "search_2",
         "parameters" : [ {
           "name" : "taskId",
           "in" : "query",
@@ -622,10 +760,227 @@
           "bearerAuth" : [ ]
         } ]
       }
+    },
+    "/api/job-definitions/job-types" : {
+      "get" : {
+        "tags" : [ "Job definition" ],
+        "operationId" : "jobTypes",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ApiResponseListJobTypeResponse"
+                }
+              }
+            }
+          }
+        },
+        "security" : [ {
+          "bearerAuth" : [ ]
+        } ]
+      }
     }
   },
   "components" : {
     "schemas" : {
+      "UpdateTaskRequest" : {
+        "required" : [ "group", "name", "triggerType" ],
+        "type" : "object",
+        "properties" : {
+          "name" : {
+            "type" : "string"
+          },
+          "group" : {
+            "type" : "string"
+          },
+          "triggerType" : {
+            "type" : "string",
+            "enum" : [ "CRON", "SIMPLE", "CALENDAR_INTERVAL", "DAILY_TIME_INTERVAL" ]
+          },
+          "cronExpression" : {
+            "type" : "string"
+          },
+          "intervalInSeconds" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "repeatCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "intervalInDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "intervalInMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "startingDailyAt" : {
+            "type" : "string",
+            "format" : "time",
+            "example" : "08:00:00"
+          },
+          "endingDailyAt" : {
+            "type" : "string",
+            "format" : "time",
+            "example" : "17:30:00"
+          },
+          "startAt" : {
+            "type" : "string",
+            "example" : "2026-12-14T08:00:00"
+          },
+          "timezoneId" : {
+            "type" : "string"
+          },
+          "priority" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "description" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseTaskOverviewResponse" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/TaskOverviewResponse"
+          }
+        }
+      },
+      "LastRunResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "status" : {
+            "type" : "string",
+            "enum" : [ "RUNNING", "SUCCEEDED", "FAILED", "SKIPPED", "ABANDONED" ]
+          },
+          "startTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "durationMs" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "TaskOverviewResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "name" : {
+            "type" : "string"
+          },
+          "group" : {
+            "type" : "string"
+          },
+          "jobDefinitionId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "priority" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "jobType" : {
+            "type" : "string"
+          },
+          "jobDescription" : {
+            "type" : "string"
+          },
+          "triggerType" : {
+            "type" : "string",
+            "enum" : [ "CRON", "SIMPLE", "CALENDAR_INTERVAL", "DAILY_TIME_INTERVAL" ]
+          },
+          "cronExpression" : {
+            "type" : "string"
+          },
+          "intervalInSeconds" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "repeatCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "intervalInMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "intervalInDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "startingDailyAt" : {
+            "type" : "string",
+            "format" : "time",
+            "example" : "08:00:00"
+          },
+          "endingDailyAt" : {
+            "type" : "string",
+            "format" : "time",
+            "example" : "17:30:00"
+          },
+          "startAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "timezoneId" : {
+            "type" : "string"
+          },
+          "calendarName" : {
+            "type" : "string"
+          },
+          "state" : {
+            "type" : "string",
+            "enum" : [ "NONE", "NORMAL", "PAUSED", "COMPLETE", "ERROR", "BLOCKED" ]
+          },
+          "previousFireTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "nextFireTime" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "pausedBy" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "pausedAt" : {
+            "type" : "string",
+            "format" : "date-time"
+          },
+          "lastRun" : {
+            "$ref" : "#/components/schemas/LastRunResponse"
+          }
+        }
+      },
       "ApiResponseVoid" : {
         "type" : "object",
         "properties" : {
@@ -750,7 +1105,7 @@
         }
       },
       "CreateTaskRequest" : {
-        "required" : [ "group", "jobDefinitionId", "name", "triggerType" ],
+        "required" : [ "group", "name", "triggerType" ],
         "type" : "object",
         "properties" : {
           "name" : {
@@ -796,6 +1151,10 @@
             "format" : "time",
             "example" : "17:30:00"
           },
+          "startAt" : {
+            "type" : "string",
+            "example" : "2026-12-14T08:00:00"
+          },
           "calendarName" : {
             "type" : "string"
           },
@@ -808,10 +1167,31 @@
           },
           "description" : {
             "type" : "string"
+          },
+          "newJobDefinition" : {
+            "$ref" : "#/components/schemas/NewJobDefinitionRequest"
+          },
+          "startNow" : {
+            "type" : "boolean"
           }
         }
       },
-      "ApiResponseTaskResponse" : {
+      "NewJobDefinitionRequest" : {
+        "required" : [ "jobType" ],
+        "type" : "object",
+        "properties" : {
+          "jobType" : {
+            "type" : "string"
+          },
+          "expression" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponseCreateTaskResponse" : {
         "type" : "object",
         "properties" : {
           "success" : {
@@ -825,7 +1205,25 @@
             "type" : "string"
           },
           "data" : {
+            "$ref" : "#/components/schemas/CreateTaskResponse"
+          }
+        }
+      },
+      "CreateTaskResponse" : {
+        "type" : "object",
+        "properties" : {
+          "task" : {
             "$ref" : "#/components/schemas/TaskResponse"
+          },
+          "jobDefinitionId" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "scheduled" : {
+            "type" : "boolean"
+          },
+          "scheduleError" : {
+            "type" : "string"
           }
         }
       },
@@ -847,6 +1245,90 @@
             "format" : "uuid"
           },
           "description" : {
+            "type" : "string"
+          }
+        }
+      },
+      "SchedulePreviewRequest" : {
+        "required" : [ "triggerType" ],
+        "type" : "object",
+        "properties" : {
+          "triggerType" : {
+            "type" : "string",
+            "enum" : [ "CRON", "SIMPLE", "CALENDAR_INTERVAL", "DAILY_TIME_INTERVAL" ]
+          },
+          "cronExpression" : {
+            "type" : "string"
+          },
+          "intervalInSeconds" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "repeatCount" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "intervalInDays" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "intervalInMinutes" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "startingDailyAt" : {
+            "type" : "string",
+            "format" : "time",
+            "example" : "08:00:00"
+          },
+          "endingDailyAt" : {
+            "type" : "string",
+            "format" : "time",
+            "example" : "17:30:00"
+          },
+          "startAt" : {
+            "type" : "string",
+            "example" : "2026-12-14T08:00:00"
+          },
+          "timezoneId" : {
+            "type" : "string"
+          },
+          "count" : {
+            "type" : "integer",
+            "description" : "Số mốc cần xem trước, 1-20; mặc định 5",
+            "format" : "int32"
+          }
+        }
+      },
+      "ApiResponseSchedulePreviewResponse" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/SchedulePreviewResponse"
+          }
+        }
+      },
+      "SchedulePreviewResponse" : {
+        "type" : "object",
+        "properties" : {
+          "fireTimes" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string",
+              "format" : "date-time"
+            }
+          },
+          "effectiveTimezoneId" : {
             "type" : "string"
           }
         }
@@ -902,27 +1384,6 @@
           }
         }
       },
-      "LastRunResponse" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "status" : {
-            "type" : "string",
-            "enum" : [ "RUNNING", "SUCCEEDED", "FAILED", "SKIPPED", "ABANDONED" ]
-          },
-          "startTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "durationMs" : {
-            "type" : "integer",
-            "format" : "int64"
-          }
-        }
-      },
       "TaskDetailResponse" : {
         "type" : "object",
         "properties" : {
@@ -934,96 +1395,6 @@
           },
           "triggerState" : {
             "type" : "string"
-          }
-        }
-      },
-      "TaskOverviewResponse" : {
-        "type" : "object",
-        "properties" : {
-          "id" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "name" : {
-            "type" : "string"
-          },
-          "group" : {
-            "type" : "string"
-          },
-          "jobDefinitionId" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "description" : {
-            "type" : "string"
-          },
-          "jobType" : {
-            "type" : "string"
-          },
-          "jobDescription" : {
-            "type" : "string"
-          },
-          "triggerType" : {
-            "type" : "string",
-            "enum" : [ "CRON", "SIMPLE", "CALENDAR_INTERVAL", "DAILY_TIME_INTERVAL" ]
-          },
-          "cronExpression" : {
-            "type" : "string"
-          },
-          "intervalInSeconds" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "repeatCount" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "intervalInMinutes" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "intervalInDays" : {
-            "type" : "integer",
-            "format" : "int32"
-          },
-          "startingDailyAt" : {
-            "type" : "string",
-            "format" : "time",
-            "example" : "08:00:00"
-          },
-          "endingDailyAt" : {
-            "type" : "string",
-            "format" : "time",
-            "example" : "17:30:00"
-          },
-          "timezoneId" : {
-            "type" : "string"
-          },
-          "calendarName" : {
-            "type" : "string"
-          },
-          "state" : {
-            "type" : "string",
-            "enum" : [ "NONE", "NORMAL", "PAUSED", "COMPLETE", "ERROR", "BLOCKED" ]
-          },
-          "previousFireTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "nextFireTime" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "pausedBy" : {
-            "type" : "string",
-            "format" : "uuid"
-          },
-          "pausedAt" : {
-            "type" : "string",
-            "format" : "date-time"
-          },
-          "lastRun" : {
-            "$ref" : "#/components/schemas/LastRunResponse"
           }
         }
       },
@@ -1259,6 +1630,123 @@
             "format" : "int64"
           },
           "message" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ApiResponsePageResponseJobDefinitionListItemResponse" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/PageResponseJobDefinitionListItemResponse"
+          }
+        }
+      },
+      "JobDefinitionListItemResponse" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string",
+            "format" : "uuid"
+          },
+          "jobType" : {
+            "type" : "string"
+          },
+          "description" : {
+            "type" : "string"
+          },
+          "expression" : {
+            "type" : "string"
+          },
+          "taskCount" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "PageResponseJobDefinitionListItemResponse" : {
+        "type" : "object",
+        "properties" : {
+          "data" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/JobDefinitionListItemResponse"
+            }
+          },
+          "currentPage" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "pageSize" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "totalElements" : {
+            "type" : "integer",
+            "format" : "int64"
+          },
+          "totalPages" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "ApiResponseJobDefinitionListItemResponse" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "$ref" : "#/components/schemas/JobDefinitionListItemResponse"
+          }
+        }
+      },
+      "ApiResponseListJobTypeResponse" : {
+        "type" : "object",
+        "properties" : {
+          "success" : {
+            "type" : "boolean"
+          },
+          "status" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "message" : {
+            "type" : "string"
+          },
+          "data" : {
+            "type" : "array",
+            "items" : {
+              "$ref" : "#/components/schemas/JobTypeResponse"
+            }
+          }
+        }
+      },
+      "JobTypeResponse" : {
+        "type" : "object",
+        "properties" : {
+          "jobType" : {
+            "type" : "string"
+          },
+          "sampleExpression" : {
             "type" : "string"
           }
         }

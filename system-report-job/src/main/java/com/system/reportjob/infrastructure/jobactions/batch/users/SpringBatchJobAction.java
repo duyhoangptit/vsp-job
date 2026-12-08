@@ -46,8 +46,8 @@ public class SpringBatchJobAction implements JobAction {
     }
 
     @Override
-    public boolean matches(String jobType) {
-        return "EXPORT_USERS".equals(jobType);
+    public String jobType() {
+        return "EXPORT_USERS";
     }
 
     @Override

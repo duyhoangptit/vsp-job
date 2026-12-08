@@ -5,6 +5,7 @@ import java.util.UUID;
 import jakarta.validation.Valid;
 
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -17,21 +18,27 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.system.reportjob.domain.model.PageResult;
-import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TaskOverview;
 import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
-import com.system.reportjob.domain.model.TriggerType;
 import com.system.reportjob.infrastructure.common.ApiResponse;
 import com.system.reportjob.infrastructure.common.PageResponse;
 import com.system.reportjob.infrastructure.security.CurrentActor;
 import com.system.reportjob.infrastructure.security.JobPermissions;
 import com.system.reportjob.presentation.dto.request.CreateTaskRequest;
+import com.system.reportjob.presentation.dto.request.NewJobDefinitionRequest;
+import com.system.reportjob.presentation.dto.request.SchedulePreviewRequest;
+import com.system.reportjob.presentation.dto.request.TriggerFieldsRequest;
+import com.system.reportjob.presentation.dto.request.UpdateTaskRequest;
+import com.system.reportjob.presentation.dto.response.CreateTaskResponse;
+import com.system.reportjob.presentation.dto.response.SchedulePreviewResponse;
 import com.system.reportjob.presentation.dto.response.TaskDetailResponse;
 import com.system.reportjob.presentation.dto.response.TaskOverviewResponse;
-import com.system.reportjob.presentation.dto.response.TaskResponse;
+import com.system.reportjob.presentation.mapper.TriggerRequestMapper;
+import com.system.reportjob.usecase.ports.in.CreateJobDefinitionCommand;
 import com.system.reportjob.usecase.ports.in.CreateTaskCommand;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
+import com.system.reportjob.usecase.ports.in.UpdateTaskCommand;
 
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -41,6 +48,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 @Tag(name = "Task", description = "Task management")
 @SecurityRequirement(name = "bearerAuth")
 public class TaskController {
+
+    private static final int DEFAULT_PREVIEW_COUNT = 5;
 
     private final TaskManagementUseCase taskManagementUseCase;
 
@@ -58,9 +67,12 @@ public class TaskController {
     }
 
     @PostMapping
-    public ApiResponse<TaskResponse> create(@RequestBody @Valid CreateTaskRequest request) {
-        ScheduledTask task = taskManagementUseCase.create(toCommand(request));
-        return ApiResponse.ok(TaskResponse.from(task));
+    public ApiResponse<CreateTaskResponse> create(
+            @RequestBody @Valid CreateTaskRequest request, Authentication authentication) {
+        if (request.newJobDefinition() != null && !CurrentActor.has(authentication, JobPermissions.DEFINITION_MANAGE)) {
+            throw new AccessDeniedException("Thiếu quyền " + JobPermissions.DEFINITION_MANAGE);
+        }
+        return ApiResponse.ok(CreateTaskResponse.from(taskManagementUseCase.create(toCommand(request))));
     }
 
     @PostMapping("/start/{id}")
@@ -81,6 +93,19 @@ public class TaskController {
         return ApiResponse.ok(TaskDetailResponse.from(taskManagementUseCase.getOverview(id), canSeeExpression));
     }
 
+    @PutMapping("/{id}")
+    public ApiResponse<TaskOverviewResponse> update(
+            @PathVariable UUID id, @RequestBody @Valid UpdateTaskRequest request) {
+        UpdateTaskCommand command = new UpdateTaskCommand(
+                request.name(),
+                request.group(),
+                toTrigger(request),
+                request.timezoneId(),
+                request.priority(),
+                request.description());
+        return ApiResponse.ok(TaskOverviewResponse.from(taskManagementUseCase.update(id, command)));
+    }
+
     @DeleteMapping("/{id}")
     public ApiResponse<Void> delete(@PathVariable UUID id) {
         taskManagementUseCase.delete(id);
@@ -99,22 +124,30 @@ public class TaskController {
         return ApiResponse.ok();
     }
 
+    @PostMapping("/schedule-preview")
+    public ApiResponse<SchedulePreviewResponse> schedulePreview(@RequestBody @Valid SchedulePreviewRequest request) {
+        TriggerDefinition trigger = toTrigger(request);
+        int count = request.count() == null ? DEFAULT_PREVIEW_COUNT : request.count();
+        return ApiResponse.ok(SchedulePreviewResponse.from(
+                taskManagementUseCase.previewSchedule(trigger, request.timezoneId(), count)));
+    }
+
+    private static TriggerDefinition toTrigger(TriggerFieldsRequest request) {
+        return TriggerRequestMapper.toTrigger(
+                request.triggerType(),
+                request.cronExpression(),
+                request.intervalInSeconds(),
+                request.repeatCount(),
+                request.intervalInDays(),
+                request.intervalInMinutes(),
+                request.startingDailyAt(),
+                request.endingDailyAt(),
+                request.startAt());
+    }
+
     private CreateTaskCommand toCommand(CreateTaskRequest request) {
-        TriggerType triggerType = request.triggerType();
-        TriggerDefinition trigger =
-                switch (triggerType) {
-                    case CRON -> new TriggerDefinition.Cron(
-                            require(request.cronExpression(), "cronExpression", triggerType));
-                    case SIMPLE -> new TriggerDefinition.Simple(
-                            require(request.intervalInSeconds(), "intervalInSeconds", triggerType),
-                            require(request.repeatCount(), "repeatCount", triggerType));
-                    case CALENDAR_INTERVAL -> new TriggerDefinition.CalendarInterval(
-                            require(request.intervalInDays(), "intervalInDays", triggerType));
-                    case DAILY_TIME_INTERVAL -> new TriggerDefinition.DailyTimeInterval(
-                            require(request.startingDailyAt(), "startingDailyAt", triggerType),
-                            require(request.endingDailyAt(), "endingDailyAt", triggerType),
-                            require(request.intervalInMinutes(), "intervalInMinutes", triggerType));
-                };
+        TriggerDefinition trigger = toTrigger(request);
+        NewJobDefinitionRequest def = request.newJobDefinition();
         return new CreateTaskCommand(
                 request.name(),
                 request.group(),
@@ -123,14 +156,8 @@ public class TaskController {
                 request.calendarName(),
                 request.timezoneId(),
                 request.priority(),
-                request.description());
-    }
-
-    /** Các field payload của trigger là optional trong DTO — thiếu thì trả 400 thay vì NPE/500. */
-    private static <T> T require(T value, String field, TriggerType triggerType) {
-        if (value == null) {
-            throw new IllegalArgumentException(field + " là bắt buộc với triggerType " + triggerType);
-        }
-        return value;
+                request.description(),
+                def == null ? null : new CreateJobDefinitionCommand(def.jobType(), def.expression(), def.description()),
+                Boolean.TRUE.equals(request.startNow()));
     }
 }

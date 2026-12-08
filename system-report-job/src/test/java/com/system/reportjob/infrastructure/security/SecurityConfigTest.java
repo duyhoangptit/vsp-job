@@ -2,6 +2,7 @@ package com.system.reportjob.infrastructure.security;
 
 import static com.system.reportjob.infrastructure.security.JobPermissions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.when;
 import static org.springframework.http.HttpMethod.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -16,6 +17,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -31,8 +33,14 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
+import com.system.reportjob.domain.model.FireTimes;
 import com.system.reportjob.domain.model.HistoryQuery;
+import com.system.reportjob.domain.model.JobDefinition;
 import com.system.reportjob.domain.model.PageResult;
+import com.system.reportjob.domain.model.ScheduledTask;
+import com.system.reportjob.domain.model.TaskOverview;
+import com.system.reportjob.domain.model.TriggerDefinition;
+import com.system.reportjob.domain.model.TriggerState;
 import com.system.reportjob.infrastructure.common.GlobalExceptionHandler;
 import com.system.reportjob.presentation.controller.CompanyPgpKeyConfigController;
 import com.system.reportjob.presentation.controller.JobDefinitionController;
@@ -40,6 +48,7 @@ import com.system.reportjob.presentation.controller.TaskController;
 import com.system.reportjob.presentation.controller.TaskHistoryController;
 import com.system.reportjob.usecase.ports.in.CompanyPgpKeyConfigUseCase;
 import com.system.reportjob.usecase.ports.in.JobDefinitionUseCase;
+import com.system.reportjob.usecase.ports.in.SchedulePreview;
 import com.system.reportjob.usecase.ports.in.TaskHistoryQueryUseCase;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
 
@@ -82,11 +91,20 @@ class SecurityConfigTest {
                 Arguments.of(POST, "/api/tasks/trigger-now/" + ID, TASK_VIEW, 403),
                 Arguments.of(PUT, "/api/tasks/pause/" + ID, TASK_OPERATE, 200),
                 Arguments.of(PUT, "/api/tasks/resume/" + ID, TASK_OPERATE, 200),
+                Arguments.of(PUT, "/api/tasks/pause/" + ID, TASK_MANAGE, 403),
+                Arguments.of(PUT, "/api/tasks/" + ID, TASK_OPERATE, 403),
+                Arguments.of(PUT, "/api/tasks/" + ID, TASK_VIEW, 403),
                 Arguments.of(POST, "/api/tasks/start/" + ID, TASK_OPERATE, 200),
+                Arguments.of(POST, "/api/tasks", TASK_VIEW, 403),
+                Arguments.of(POST, "/api/tasks", TASK_OPERATE, 403),
                 Arguments.of(DELETE, "/api/tasks/" + ID, TASK_OPERATE, 403),
                 Arguments.of(DELETE, "/api/tasks/" + ID, TASK_MANAGE, 200),
                 Arguments.of(DELETE, "/api/job-definitions/" + ID, TASK_MANAGE, 403),
                 Arguments.of(DELETE, "/api/job-definitions/" + ID, DEFINITION_MANAGE, 200),
+                Arguments.of(GET, "/api/job-definitions", TASK_MANAGE, 200),
+                Arguments.of(GET, "/api/job-definitions", DEFINITION_MANAGE, 200),
+                Arguments.of(GET, "/api/job-definitions/job-types", TASK_MANAGE, 200),
+                Arguments.of(GET, "/api/job-definitions", TASK_VIEW, 403),
                 Arguments.of(GET, "/api/company-pgp-key-configs", PGP_KEY_VIEW, 200),
                 Arguments.of(DELETE, "/api/company-pgp-key-configs/ABC", PGP_KEY_VIEW, 403));
     }
@@ -98,10 +116,51 @@ class SecurityConfigTest {
                 .thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
         when(taskHistoryQueryUseCase.search(any(HistoryQuery.class), any()))
                 .thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
+        when(jobDefinitionUseCase.search(any(), any(), any())).thenReturn(new PageResult<>(List.of(), 0, 0, 0, 0));
         when(companyPgpKeyConfigUseCase.list()).thenReturn(List.of());
 
         mockMvc.perform(request(method, path).with(token(UUID.randomUUID().toString(), perm)))
                 .andExpect(status().is(expected));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"job.task.manage,200", "job.task.operate,403", "job.task.view,403"})
+    void schedulePreviewRequiresTaskManage(String perm, int expected) throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), any(), anyInt()))
+                .thenReturn(new SchedulePreview(List.of(), java.time.ZoneOffset.UTC));
+
+        mockMvc.perform(request(POST, "/api/tasks/schedule-preview")
+                        .with(token(UUID.randomUUID().toString(), perm))
+                        .contentType("application/json")
+                        .content("{\"triggerType\":\"SIMPLE\",\"intervalInSeconds\":60,\"repeatCount\":-1}"))
+                .andExpect(status().is(expected));
+    }
+
+    // Ma trận gửi request không body; PUT /api/tasks/{id} cần body hợp lệ mới ra 200.
+    @ParameterizedTest
+    @CsvSource({"job.task.manage,200", "job.task.operate,403", "job.task.view,403"})
+    void updateTaskRequiresTaskManage(String perm, int expected) throws Exception {
+        when(taskManagementUseCase.update(any(), any())).thenReturn(overview());
+
+        mockMvc.perform(request(PUT, "/api/tasks/" + ID)
+                        .with(token(UUID.randomUUID().toString(), perm))
+                        .contentType("application/json")
+                        .content("{\"name\":\"n\",\"group\":\"g\",\"triggerType\":\"SIMPLE\","
+                                + "\"intervalInSeconds\":60,\"repeatCount\":-1}"))
+                .andExpect(status().is(expected));
+    }
+
+    private static TaskOverview overview() {
+        UUID defId = UUID.randomUUID();
+        return new TaskOverview(
+                new ScheduledTask(
+                        UUID.fromString(ID), "n", "g", defId, new TriggerDefinition.Simple(60, -1), "UTC", 5, null),
+                new JobDefinition(defId, "ECHO", "{}", null),
+                TriggerState.NORMAL,
+                FireTimes.none(),
+                null,
+                null,
+                null);
     }
 
     @Test

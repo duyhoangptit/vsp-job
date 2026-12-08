@@ -10,6 +10,7 @@ import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageConversionException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -73,7 +74,7 @@ public class GlobalExceptionHandler {
             case TASK_NOT_FOUND, EXECUTION_NOT_FOUND, JOB_DEFINITION_NOT_FOUND, PGP_KEY_CONFIG_NOT_FOUND -> HttpStatus
                     .NOT_FOUND;
             case JOB_DEFINITION_IN_USE, TASK_NOT_SCHEDULED, PGP_KEY_CONFIG_ALREADY_EXISTS -> HttpStatus.CONFLICT;
-            case CRON_INVALID, VALIDATION_ERROR -> HttpStatus.BAD_REQUEST;
+            case CRON_INVALID, VALIDATION_ERROR, JOB_TYPE_UNKNOWN -> HttpStatus.BAD_REQUEST;
             case PGP_DECRYPTION_FAILED, PGP_SIGNATURE_INVALID, PGP_ENCRYPTION_FAILED -> HttpStatus.UNPROCESSABLE_ENTITY;
         };
     }
@@ -85,6 +86,9 @@ public class GlobalExceptionHandler {
     private HttpStatus statusFor(Exception exception) {
         if (exception instanceof ErrorResponse errorResponse) {
             return HttpStatus.valueOf(errorResponse.getStatusCode().value());
+        }
+        if (exception instanceof AccessDeniedException) {
+            return HttpStatus.FORBIDDEN;
         }
         if (exception instanceof HttpMessageConversionException) {
             return HttpStatus.BAD_REQUEST;

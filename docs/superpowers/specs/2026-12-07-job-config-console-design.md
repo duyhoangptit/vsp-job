@@ -59,6 +59,11 @@ Hiện trạng trong `QuartzTriggerFactory.build`: `timezoneId` chỉ áp cho `C
 - `timezoneId` rỗng vẫn nghĩa là `UTC` cho mọi kiểu (giữ hành vi task cũ, không đổi `DEFAULT_TIMEZONE_ID`).
 - Task đang chạy không bị ảnh hưởng: trigger cũ nằm trong bảng `QRTZ_*`, chỉ được dựng lại khi task được tạo/sửa lịch/`start`. Ghi chú trong release note: task `DAILY_TIME_INTERVAL`/`CALENDAR_INTERVAL` cũ có `timezoneId` khác rỗng sẽ đổi giờ chạy khi được sửa lịch hoặc `start` lại.
 
+**Sửa đổi khi triển khai (2026-12-07):** Quartz 2.5.2 không có API múi giờ cho `DailyTimeIntervalTrigger` (builder và impl đều dùng múi giờ mặc định của JVM, persistence không lưu zone). Do đó:
+- `DAILY_TIME_INTERVAL` chạy theo **múi giờ server** (`ZoneId.systemDefault()`), factory không áp `timezoneId` cho kiểu này.
+- Khi tạo/sửa/xem trước task `DAILY_TIME_INTERVAL` mà `timezoneId` khác rỗng và khác múi giờ server (so `ZoneId.of(id).normalized()` hoặc quy tắc bằng nhau) → 400 `validation.error`: `"DAILY_TIME_INTERVAL chạy theo múi giờ server (<zone>); dùng CRON nếu cần múi giờ khác"`. Không kiểm trong constructor domain (để task cũ vẫn đọc được).
+- `POST /api/tasks/schedule-preview` trả thêm `effectiveTimezoneId` (múi giờ thực sự dùng để tính: server zone cho DAILY_TIME_INTERVAL, `timezoneId` hoặc `UTC` cho kiểu khác). UI hiển thị mốc theo `effectiveTimezoneId`; với DAILY_TIME_INTERVAL ô múi giờ bị khoá ở giá trị này.
+
 **Mốc bắt đầu `startAt` (tuỳ chọn) cho `SIMPLE` và `CALENDAR_INTERVAL`:**
 - Thêm field `startAt` (`LocalDateTime`, giờ địa phương theo `timezoneId` của task) vào record `Simple` và `CalendarInterval`; null = bắt đầu ngay (hành vi cũ).
 - Migration `V15__task_trigger_start_at.sql`: thêm cột `start_at timestamp NULL` vào `tasks`. Không sửa migration cũ.

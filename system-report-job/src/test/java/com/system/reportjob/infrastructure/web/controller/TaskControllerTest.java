@@ -40,7 +40,9 @@ import com.system.reportjob.infrastructure.common.GlobalExceptionHandler;
 import com.system.reportjob.infrastructure.security.JobPermissions;
 import com.system.reportjob.infrastructure.security.SecurityConfig;
 import com.system.reportjob.presentation.controller.TaskController;
+import com.system.reportjob.usecase.ports.in.SchedulePreview;
 import com.system.reportjob.usecase.ports.in.TaskManagementUseCase;
+import com.system.reportjob.usecase.ports.in.UpdateTaskCommand;
 
 @WebMvcTest(TaskController.class)
 @Import({SecurityConfig.class, GlobalExceptionHandler.class})
@@ -76,7 +78,8 @@ class TaskControllerTest {
                 "UTC",
                 5,
                 null);
-        when(taskManagementUseCase.create(any())).thenReturn(task);
+        when(taskManagementUseCase.create(any()))
+                .thenReturn(new com.system.reportjob.usecase.ports.in.CreateTaskResult(task, false, null));
 
         mockMvc.perform(post("/api/tasks")
                         .with(as(JobPermissions.TASK_MANAGE))
@@ -88,7 +91,69 @@ class TaskControllerTest {
 								"""
                                         .formatted(jobDefinitionId)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.name").value("daily-report"));
+                .andExpect(jsonPath("$.data.task.name").value("daily-report"));
+    }
+
+    @Test
+    void createWithNewDefinitionRequiresDefinitionManage() throws Exception {
+        mockMvc.perform(
+                        post("/api/tasks")
+                                .with(as(JobPermissions.TASK_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+								{"name":"n","group":"g","triggerType":"CRON","cronExpression":"0 0 1 * * ?",
+								"newJobDefinition":{"jobType":"HTTP_CALL","expression":"{}"}}
+								"""))
+                .andExpect(status().isForbidden());
+        verify(taskManagementUseCase, org.mockito.Mockito.never()).create(any());
+    }
+
+    @Test
+    void createWithNewDefinitionAllowedWithDefinitionManage() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        UUID defId = UUID.randomUUID();
+        ScheduledTask task =
+                new ScheduledTask(taskId, "n", "g", defId, new TriggerDefinition.Cron("0 0 1 * * ?"), "UTC", 5, null);
+        when(taskManagementUseCase.create(any()))
+                .thenReturn(new com.system.reportjob.usecase.ports.in.CreateTaskResult(task, true, null));
+
+        mockMvc.perform(
+                        post("/api/tasks")
+                                .with(as(JobPermissions.TASK_MANAGE, JobPermissions.DEFINITION_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+								{"name":"n","group":"g","triggerType":"CRON","cronExpression":"0 0 1 * * ?",
+								"startNow":true,
+								"newJobDefinition":{"jobType":"HTTP_CALL","expression":"{}"}}
+								"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scheduled").value(true))
+                .andExpect(jsonPath("$.data.jobDefinitionId").value(defId.toString()));
+    }
+
+    @Test
+    void createReturnsScheduledFlag() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        UUID jobDefinitionId = UUID.randomUUID();
+        ScheduledTask task = new ScheduledTask(
+                taskId, "n", "g", jobDefinitionId, new TriggerDefinition.Cron("0 0 1 * * ?"), "UTC", 5, null);
+        when(taskManagementUseCase.create(any()))
+                .thenReturn(new com.system.reportjob.usecase.ports.in.CreateTaskResult(task, true, null));
+
+        mockMvc.perform(post("/api/tasks")
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(
+                                """
+								{"name":"n","group":"g","jobDefinitionId":"%s","startNow":true,
+								"triggerType":"CRON","cronExpression":"0 0 1 * * ?"}
+								"""
+                                        .formatted(jobDefinitionId)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.scheduled").value(true))
+                .andExpect(jsonPath("$.data.task.id").value(taskId.toString()));
     }
 
     @Test
@@ -179,7 +244,7 @@ class TaskControllerTest {
 
     private static TaskOverview overview(UUID taskId, UUID defId, TriggerState state) {
         ScheduledTask task = new ScheduledTask(
-                taskId, "daily-report", "reports", defId, new TriggerDefinition.Cron("0 0 1 * * ?"), "UTC", 5, "d");
+                taskId, "daily-report", "reports", defId, new TriggerDefinition.Cron("0 0 1 * * ?"), "UTC", 7, "d");
         TaskExecutionRecord last = new TaskExecutionRecord(
                 UUID.randomUUID(),
                 taskId,
@@ -280,6 +345,7 @@ class TaskControllerTest {
         mockMvc.perform(get("/api/tasks/{id}", taskId).with(as(JobPermissions.TASK_VIEW, JobPermissions.TASK_OPERATE)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.task.state").value("NORMAL"))
+                .andExpect(jsonPath("$.data.task.priority").value(7))
                 .andExpect(jsonPath("$.data.triggerState").value("NORMAL"))
                 .andExpect(jsonPath("$.data.jobDefinition.jobType").value("HTTP_CALL"))
                 .andExpect(jsonPath("$.data.jobDefinition.expression").value(org.hamcrest.Matchers.nullValue()));
@@ -295,5 +361,148 @@ class TaskControllerTest {
                         .with(as(JobPermissions.TASK_VIEW, JobPermissions.DEFINITION_MANAGE)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.jobDefinition.expression").value("{\"url\":\"x\"}"));
+    }
+
+    @Test
+    void previewReturnsFireTimesAndEffectiveTimezone() throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), eq("Asia/Ho_Chi_Minh"), eq(2)))
+                .thenReturn(new SchedulePreview(
+                        List.of(Instant.parse("2026-12-07T01:00:00Z"), Instant.parse("2026-12-14T01:00:00Z")),
+                        java.time.ZoneId.of("Asia/Ho_Chi_Minh")));
+
+        mockMvc.perform(
+                        post("/api/tasks/schedule-preview")
+                                .with(as(JobPermissions.TASK_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+								{"triggerType":"CRON","cronExpression":"0 0 8 ? * MON",
+								"timezoneId":"Asia/Ho_Chi_Minh","count":2}
+								"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.fireTimes[0]").value("2026-12-07T01:00:00Z"))
+                .andExpect(jsonPath("$.data.effectiveTimezoneId").value("Asia/Ho_Chi_Minh"));
+    }
+
+    @Test
+    void previewDefaultsCountToFive() throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), any(), eq(5)))
+                .thenReturn(new SchedulePreview(List.of(), java.time.ZoneOffset.UTC));
+
+        mockMvc.perform(post("/api/tasks/schedule-preview")
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"triggerType\":\"SIMPLE\",\"intervalInSeconds\":60,\"repeatCount\":-1}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.effectiveTimezoneId").value("Z"));
+    }
+
+    @Test
+    void previewRejectsUnixFiveFieldCron() throws Exception {
+        mockMvc.perform(post("/api/tasks/schedule-preview")
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"triggerType\":\"CRON\",\"cronExpression\":\"0 8 * * 1\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("giây")));
+    }
+
+    @Test
+    void previewRejectsCountAboveTwenty() throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), any(), eq(21)))
+                .thenThrow(new IllegalArgumentException("count phải trong khoảng 1-20"));
+
+        mockMvc.perform(post("/api/tasks/schedule-preview")
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"triggerType\":\"CRON\",\"cronExpression\":\"0 0 8 ? * MON\",\"count\":21}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("count")));
+    }
+
+    @Test
+    void previewRejectsUnknownTimezone() throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), eq("GMT+7 Ha Noi"), eq(5)))
+                .thenThrow(new IllegalArgumentException("timezoneId không hợp lệ: GMT+7 Ha Noi"));
+
+        mockMvc.perform(
+                        post("/api/tasks/schedule-preview")
+                                .with(as(JobPermissions.TASK_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        "{\"triggerType\":\"CRON\",\"cronExpression\":\"0 0 8 ? * MON\",\"timezoneId\":\"GMT+7 Ha Noi\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("timezoneId")));
+    }
+
+    @Test
+    void previewRejectsDailyIntervalInOtherTimezone() throws Exception {
+        when(taskManagementUseCase.previewSchedule(any(), eq("America/New_York"), eq(5)))
+                .thenThrow(new IllegalArgumentException(
+                        "DAILY_TIME_INTERVAL chạy theo múi giờ server (UTC); dùng CRON nếu cần múi giờ khác"));
+
+        mockMvc.perform(
+                        post("/api/tasks/schedule-preview")
+                                .with(as(JobPermissions.TASK_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+								{"triggerType":"DAILY_TIME_INTERVAL","startingDailyAt":"08:00:00",
+								"endingDailyAt":"09:00:00","intervalInMinutes":30,"timezoneId":"America/New_York"}
+								"""))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("múi giờ server")));
+    }
+
+    @Test
+    void updateReturnsOverviewAndPassesCommand() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        when(taskManagementUseCase.update(eq(taskId), any()))
+                .thenReturn(overview(taskId, UUID.randomUUID(), TriggerState.PAUSED));
+
+        mockMvc.perform(
+                        put("/api/tasks/{id}", taskId)
+                                .with(as(JobPermissions.TASK_MANAGE))
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+								{"name":"daily-report","group":"reports","triggerType":"SIMPLE",
+								"intervalInSeconds":60,"repeatCount":-1,"timezoneId":"UTC","priority":3,
+								"description":"d"}
+								"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.id").value(taskId.toString()))
+                .andExpect(jsonPath("$.data.state").value("PAUSED"));
+
+        verify(taskManagementUseCase)
+                .update(
+                        taskId,
+                        new UpdateTaskCommand(
+                                "daily-report", "reports", new TriggerDefinition.Simple(60, -1), "UTC", 3, "d"));
+    }
+
+    @Test
+    void updateReturns404WhenTaskMissing() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        when(taskManagementUseCase.update(eq(taskId), any())).thenThrow(new TaskNotFoundException(taskId));
+
+        mockMvc.perform(put("/api/tasks/{id}", taskId)
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"n\",\"group\":\"g\",\"triggerType\":\"CRON\","
+                                + "\"cronExpression\":\"0 0 1 * * ?\"}"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void updateReturns400WhenNameBlank() throws Exception {
+        mockMvc.perform(put("/api/tasks/{id}", UUID.randomUUID())
+                        .with(as(JobPermissions.TASK_MANAGE))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"name\":\"\",\"group\":\"g\",\"triggerType\":\"CRON\","
+                                + "\"cronExpression\":\"0 0 1 * * ?\"}"))
+                .andExpect(status().isBadRequest());
+        verify(taskManagementUseCase, org.mockito.Mockito.never()).update(any(), any());
     }
 }

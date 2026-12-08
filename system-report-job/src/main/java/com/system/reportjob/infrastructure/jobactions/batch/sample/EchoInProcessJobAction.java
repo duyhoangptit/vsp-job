@@ -16,8 +16,8 @@ public class EchoInProcessJobAction implements JobAction {
     private static final Logger log = LoggerFactory.getLogger(EchoInProcessJobAction.class);
 
     @Override
-    public boolean matches(String jobType) {
-        return "ECHO".equals(jobType);
+    public String jobType() {
+        return "ECHO";
     }
 
     @Override

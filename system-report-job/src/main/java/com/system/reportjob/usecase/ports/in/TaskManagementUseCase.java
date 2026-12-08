@@ -8,10 +8,21 @@ import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TaskDetail;
 import com.system.reportjob.domain.model.TaskOverview;
+import com.system.reportjob.domain.model.TriggerDefinition;
 import com.system.reportjob.domain.model.TriggerState;
 
 public interface TaskManagementUseCase {
-    ScheduledTask create(CreateTaskCommand command);
+    /**
+     * Tạo task (kèm job definition mới nếu có). Mọi kiểm tra chạy trước khi ghi; kích hoạt Quartz lỗi không
+     * làm mất task — xem {@link CreateTaskResult}.
+     */
+    CreateTaskResult create(CreateTaskCommand command);
+
+    /**
+     * Sửa task, giữ nguyên job definition và calendar. Chỉ dựng lại trigger Quartz khi lịch (trigger hoặc
+     * múi giờ) đổi; task đang tạm dừng vẫn tạm dừng, task chưa lên lịch vẫn chưa lên lịch.
+     */
+    TaskOverview update(UUID taskId, UpdateTaskCommand command);
 
     void start(UUID taskId);
 
@@ -40,4 +51,7 @@ public interface TaskManagementUseCase {
     PageResult<TaskOverview> searchOverview(String keyword, TriggerState state, Pageable pageable);
 
     TaskOverview getOverview(UUID taskId);
+
+    /** Xem trước {@code count} (1–20) mốc chạy kế tiếp của một cấu hình trigger, không lưu gì. */
+    SchedulePreview previewSchedule(TriggerDefinition trigger, String timezoneId, int count);
 }

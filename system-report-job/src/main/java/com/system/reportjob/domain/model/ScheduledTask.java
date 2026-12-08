@@ -19,6 +19,8 @@ public record ScheduledTask(
         if (jobDefinitionId == null) {
             throw new IllegalArgumentException("Task phải gắn với một JobDefinition");
         }
+        // Không kiểm timezoneId ở đây (spec §4.0, điều chỉnh): task cũ lưu múi giờ sai vẫn phải đọc/liệt kê được.
+        // Đường ghi (tạo/sửa/preview) kiểm qua TaskTimezone.resolve trước khi ghi.
     }
 
     /**

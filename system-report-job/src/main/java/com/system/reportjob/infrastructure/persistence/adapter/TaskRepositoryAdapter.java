@@ -11,12 +11,16 @@ import java.util.UUID;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
 
+import com.system.reportjob.domain.model.JobDefinition;
 import com.system.reportjob.domain.model.PageResult;
 import com.system.reportjob.domain.model.PauseInfo;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TriggerDefinition;
+import com.system.reportjob.infrastructure.persistence.entity.JobDefinitionEntity;
 import com.system.reportjob.infrastructure.persistence.entity.TaskEntity;
+import com.system.reportjob.infrastructure.persistence.repository.JobDefinitionJpaRepository;
 import com.system.reportjob.infrastructure.persistence.repository.TaskJpaRepository;
 import com.system.reportjob.usecase.ports.out.TaskRepositoryPort;
 
@@ -24,9 +28,25 @@ import com.system.reportjob.usecase.ports.out.TaskRepositoryPort;
 public class TaskRepositoryAdapter implements TaskRepositoryPort {
 
     private final TaskJpaRepository jpaRepository;
+    private final JobDefinitionJpaRepository jobDefinitionJpaRepository;
 
-    public TaskRepositoryAdapter(TaskJpaRepository jpaRepository) {
+    public TaskRepositoryAdapter(
+            TaskJpaRepository jpaRepository, JobDefinitionJpaRepository jobDefinitionJpaRepository) {
         this.jpaRepository = jpaRepository;
+        this.jobDefinitionJpaRepository = jobDefinitionJpaRepository;
+    }
+
+    @Override
+    @Transactional
+    public ScheduledTask saveWithNewDefinition(ScheduledTask task, JobDefinition definition) {
+        JobDefinitionEntity entity = new JobDefinitionEntity();
+        entity.setId(definition.id());
+        entity.setJobType(definition.jobType());
+        entity.setExpression(definition.expression());
+        entity.setDescription(definition.description());
+        jobDefinitionJpaRepository.saveAndFlush(entity);
+        // flush để vi phạm ràng buộc của task nổ ngay trong giao dịch này
+        return toDomain(jpaRepository.saveAndFlush(toEntity(task)));
     }
 
     @Override
@@ -108,8 +128,12 @@ public class TaskRepositoryAdapter implements TaskRepositoryPort {
             case TriggerDefinition.Simple s -> {
                 entity.setIntervalInSeconds(s.intervalInSeconds());
                 entity.setRepeatCount(s.repeatCount());
+                entity.setStartAt(s.startAt());
             }
-            case TriggerDefinition.CalendarInterval ci -> entity.setIntervalInDays(ci.intervalInDays());
+            case TriggerDefinition.CalendarInterval ci -> {
+                entity.setIntervalInDays(ci.intervalInDays());
+                entity.setStartAt(ci.startAt());
+            }
             case TriggerDefinition.DailyTimeInterval d -> {
                 entity.setStartingDailyAt(d.startingDailyAt());
                 entity.setEndingDailyAt(d.endingDailyAt());
@@ -123,8 +147,10 @@ public class TaskRepositoryAdapter implements TaskRepositoryPort {
         TriggerDefinition trigger =
                 switch (entity.getTriggerType()) {
                     case CRON -> new TriggerDefinition.Cron(entity.getCronExpression());
-                    case SIMPLE -> new TriggerDefinition.Simple(entity.getIntervalInSeconds(), entity.getRepeatCount());
-                    case CALENDAR_INTERVAL -> new TriggerDefinition.CalendarInterval(entity.getIntervalInDays());
+                    case SIMPLE -> new TriggerDefinition.Simple(
+                            entity.getIntervalInSeconds(), entity.getRepeatCount(), entity.getStartAt());
+                    case CALENDAR_INTERVAL -> new TriggerDefinition.CalendarInterval(
+                            entity.getIntervalInDays(), entity.getStartAt());
                     case DAILY_TIME_INTERVAL -> new TriggerDefinition.DailyTimeInterval(
                             entity.getStartingDailyAt(), entity.getEndingDailyAt(), entity.getIntervalInMinutes());
                 };

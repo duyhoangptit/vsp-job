@@ -1,6 +1,7 @@
 package com.system.reportjob.presentation.dto.response;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.UUID;
 
@@ -18,6 +19,7 @@ public record TaskOverviewResponse(
         String group,
         UUID jobDefinitionId,
         String description,
+        Integer priority,
         String jobType,
         String jobDescription,
         TriggerType triggerType,
@@ -29,6 +31,7 @@ public record TaskOverviewResponse(
         // Jackson ghi LocalTime thành chuỗi "HH:mm:ss"; mặc định springdoc lại mô tả là object
         @Schema(type = "string", format = "time", example = "08:00:00") LocalTime startingDailyAt,
         @Schema(type = "string", format = "time", example = "17:30:00") LocalTime endingDailyAt,
+        LocalDateTime startAt,
         String timezoneId,
         String calendarName,
         TriggerState state,
@@ -48,6 +51,7 @@ public record TaskOverviewResponse(
         Integer days = null;
         LocalTime start = null;
         LocalTime end = null;
+        LocalDateTime startAt = null;
         TriggerType type = null;
         if (trigger != null) {
             type = trigger.type();
@@ -56,8 +60,12 @@ public record TaskOverviewResponse(
                 case TriggerDefinition.Simple s -> {
                     seconds = s.intervalInSeconds();
                     repeat = s.repeatCount();
+                    startAt = s.startAt();
                 }
-                case TriggerDefinition.CalendarInterval ci -> days = ci.intervalInDays();
+                case TriggerDefinition.CalendarInterval ci -> {
+                    days = ci.intervalInDays();
+                    startAt = ci.startAt();
+                }
                 case TriggerDefinition.DailyTimeInterval d -> {
                     start = d.startingDailyAt();
                     end = d.endingDailyAt();
@@ -71,6 +79,7 @@ public record TaskOverviewResponse(
                 task.group(),
                 task.jobDefinitionId(),
                 task.description(),
+                task.priority(),
                 o.definition() == null ? null : o.definition().jobType(),
                 o.definition() == null ? null : o.definition().description(),
                 type,
@@ -81,6 +90,7 @@ public record TaskOverviewResponse(
                 days,
                 start,
                 end,
+                startAt,
                 task.timezoneId(),
                 task.calendarName(),
                 o.state(),

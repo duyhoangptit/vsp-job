@@ -1,5 +1,6 @@
 package com.system.reportjob.domain.model;
 
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 public sealed interface TriggerDefinition {
@@ -20,7 +21,11 @@ public sealed interface TriggerDefinition {
         }
     }
 
-    record Simple(int intervalInSeconds, int repeatCount) implements TriggerDefinition {
+    record Simple(int intervalInSeconds, int repeatCount, LocalDateTime startAt) implements TriggerDefinition {
+        public Simple(int intervalInSeconds, int repeatCount) {
+            this(intervalInSeconds, repeatCount, null);
+        }
+
         public Simple {
             if (intervalInSeconds <= 0) {
                 throw new IllegalArgumentException("intervalInSeconds phải lớn hơn 0 với trigger kiểu SIMPLE");
@@ -33,7 +38,11 @@ public sealed interface TriggerDefinition {
         }
     }
 
-    record CalendarInterval(int intervalInDays) implements TriggerDefinition {
+    record CalendarInterval(int intervalInDays, LocalDateTime startAt) implements TriggerDefinition {
+        public CalendarInterval(int intervalInDays) {
+            this(intervalInDays, null);
+        }
+
         public CalendarInterval {
             if (intervalInDays <= 0) {
                 throw new IllegalArgumentException("intervalInDays phải lớn hơn 0 với trigger kiểu CALENDAR_INTERVAL");
@@ -54,6 +63,10 @@ public sealed interface TriggerDefinition {
             }
             if (endingDailyAt == null) {
                 throw new IllegalArgumentException("endingDailyAt là bắt buộc với trigger kiểu DAILY_TIME_INTERVAL");
+            }
+            if (!endingDailyAt.isAfter(startingDailyAt)) {
+                throw new IllegalArgumentException(
+                        "endingDailyAt phải sau startingDailyAt với trigger kiểu DAILY_TIME_INTERVAL");
             }
             if (intervalInMinutes <= 0) {
                 throw new IllegalArgumentException(

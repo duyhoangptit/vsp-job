@@ -1,6 +1,7 @@
 package com.system.reportjob.infrastructure.persistence.entity;
 
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.UUID;
 
@@ -51,6 +52,9 @@ public class TaskEntity extends BaseEntity {
 
     @Column(name = "repeat_count")
     private Integer repeatCount;
+
+    @Column(name = "start_at")
+    private LocalDateTime startAt;
 
     @Column(name = "interval_in_days")
     private Integer intervalInDays;
