@@ -12,7 +12,8 @@ public interface JobActionExecutorPort {
     /**
      * Kiểm tra job type có action và expression (nếu khác null) là JSON hợp lệ.
      *
-     * @throws com.system.reportjob.domain.exception.BusinessException JOB_TYPE_UNKNOWN hoặc VALIDATION_ERROR
+     * @throws com.system.reportjob.domain.exception.BusinessException JOB_TYPE_UNKNOWN
+     * @throws IllegalArgumentException expression không phải JSON hợp lệ
      */
     void validate(String jobType, String expression);
 

@@ -43,7 +43,9 @@ public class JobActionRegistry implements JobActionExecutorPort {
             try {
                 objectMapper.readTree(expression);
             } catch (JsonProcessingException e) {
-                throw new BusinessException(ErrorCode.VALIDATION_ERROR, "expression không phải JSON hợp lệ");
+                // IllegalArgumentException → 400 với đúng thông điệp này (mẫu i18n của VALIDATION_ERROR nói về
+                // jobType).
+                throw new IllegalArgumentException("expression không phải JSON hợp lệ");
             }
         }
     }

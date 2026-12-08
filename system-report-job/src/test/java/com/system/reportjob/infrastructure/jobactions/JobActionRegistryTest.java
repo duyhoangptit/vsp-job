@@ -98,9 +98,8 @@ class JobActionRegistryTest {
         JobActionRegistry registry = registryWithAllTypes();
 
         assertThatThrownBy(() -> registry.validate("HTTP_CALL", "{url:"))
-                .isInstanceOf(BusinessException.class)
-                .extracting("errorCode")
-                .isEqualTo(ErrorCode.VALIDATION_ERROR);
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("expression không phải JSON hợp lệ");
     }
 
     @Test
