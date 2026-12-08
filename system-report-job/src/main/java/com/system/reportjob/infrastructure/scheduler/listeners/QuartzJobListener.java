@@ -18,15 +18,17 @@ import com.system.reportjob.domain.model.TriggerSource;
 import com.system.reportjob.infrastructure.scheduler.JobDataKeys;
 import com.system.reportjob.infrastructure.scheduler.RunInstanceId;
 import com.system.reportjob.shared.common.ErrorDetails;
+import com.system.reportjob.shared.common.logging.TraceIdFilter;
 import com.system.reportjob.usecase.ports.out.TaskExecutionHistoryRepositoryPort;
 
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * Wraps every Quartz job firing — the single place a {@code requestId} is minted and put in MDC
- * so the whole execution flow (orchestrator, job action, and anything it hands off to the
+ * Wraps every Quartz job firing — the single place a trace id is minted and put in MDC
+ * ({@code traceId}, the same key {@link TraceIdFilter} uses for HTTP requests) so the whole execution flow (orchestrator, job action, and anything it hands off to the
  * virtual-thread {@code jobActionTaskExecutor}, see {@code MdcTaskDecorator}) can be traced
- * through one log correlation ID. Cleared unconditionally afterwards since Quartz worker threads
+ * through one log correlation ID. A manual run ("chạy ngay") reuses the trace id of the API request that
+ * triggered it ({@link JobDataKeys#TRACE_ID}). The id is also stored as the history row's {@code requestId}. Cleared unconditionally afterwards since Quartz worker threads
  * are pooled and reused for the next job firing.
  *
  * <p>Also records the run lifecycle: a {@code RUNNING} history row when the job starts, completed
@@ -39,7 +41,6 @@ public class QuartzJobListener implements JobListener {
 
     static final String HISTORY_ID_KEY = "historyId";
     static final int ERROR_DETAIL_MAX_BYTES = 16 * 1024;
-    private static final String REQUEST_ID_MDC_KEY = "requestId";
 
     private final TaskExecutionHistoryRepositoryPort historyRepositoryPort;
     private final RunInstanceId runInstanceId;
@@ -59,11 +60,11 @@ public class QuartzJobListener implements JobListener {
 
     @Override
     public void jobToBeExecuted(JobExecutionContext context) {
-        String requestId = UUID.randomUUID().toString();
-        MDC.put(REQUEST_ID_MDC_KEY, requestId);
+        JobDataMap triggerData = context.getTrigger().getJobDataMap();
+        String requestId = traceId(triggerData);
+        MDC.put(TraceIdFilter.MDC_KEY, requestId);
         try {
             JobDataMap jobData = context.getMergedJobDataMap();
-            JobDataMap triggerData = context.getTrigger().getJobDataMap();
             UUID id = UUID.randomUUID();
             historyRepositoryPort.save(new TaskExecutionRecord(
                     id,
@@ -92,7 +93,7 @@ public class QuartzJobListener implements JobListener {
     @Override
     public void jobExecutionVetoed(JobExecutionContext context) {
         // no history to record — the job never actually ran
-        MDC.remove(REQUEST_ID_MDC_KEY);
+        MDC.remove(TraceIdFilter.MDC_KEY);
     }
 
     @Override
@@ -136,8 +137,13 @@ public class QuartzJobListener implements JobListener {
                     context.getJobDetail().getKey(),
                     e);
         } finally {
-            MDC.remove(REQUEST_ID_MDC_KEY);
+            MDC.remove(TraceIdFilter.MDC_KEY);
         }
+    }
+
+    private static String traceId(JobDataMap triggerData) {
+        String inherited = triggerData.getString(JobDataKeys.TRACE_ID);
+        return inherited != null && !inherited.isBlank() ? inherited : TraceIdFilter.newTraceId();
     }
 
     private static TriggerSource triggerSource(JobDataMap triggerData) {

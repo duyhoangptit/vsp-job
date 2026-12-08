@@ -6,7 +6,7 @@ import org.slf4j.MDC;
 import org.springframework.core.task.TaskDecorator;
 
 /**
- * Copies the submitting thread's MDC (e.g. {@code requestId}) onto the thread that actually runs
+ * Copies the submitting thread's MDC (e.g. {@code traceId}) onto the thread that actually runs
  * the task. MDC is thread-local, so a task handed off to an {@link java.util.concurrent.Executor}
  * — like the virtual-thread {@code jobActionTaskExecutor} — would otherwise log without it.
  */

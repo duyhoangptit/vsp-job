@@ -20,6 +20,7 @@ import com.system.reportjob.domain.model.FireTimes;
 import com.system.reportjob.domain.model.ScheduledTask;
 import com.system.reportjob.domain.model.TriggerSource;
 import com.system.reportjob.domain.model.TriggerState;
+import com.system.reportjob.shared.common.logging.TraceIdFilter;
 import com.system.reportjob.usecase.ports.out.SchedulerGatewayPort;
 
 /**
@@ -95,6 +96,10 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
         triggerData.put(JobDataKeys.TRIGGER_SOURCE, TriggerSource.MANUAL.name());
         if (actorId != null) {
             triggerData.put(JobDataKeys.TRIGGERED_BY, actorId.toString());
+        }
+        String traceId = TraceIdFilter.current();
+        if (traceId != null) {
+            triggerData.put(JobDataKeys.TRACE_ID, traceId);
         }
         try {
             if (!scheduler.checkExists(jobKey)) {

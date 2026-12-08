@@ -19,10 +19,10 @@ class MdcTaskDecoratorTest {
 
     @Test
     void copiesCallingThreadMdcIntoTheThreadThatRunsTheTask() throws InterruptedException {
-        MDC.put("requestId", "abc-123");
+        MDC.put("traceId", "abc-123");
         AtomicReference<String> seenOnWorkerThread = new AtomicReference<>();
 
-        Runnable decorated = decorator.decorate(() -> seenOnWorkerThread.set(MDC.get("requestId")));
+        Runnable decorated = decorator.decorate(() -> seenOnWorkerThread.set(MDC.get("traceId")));
         Thread worker = new Thread(decorated);
         worker.start();
         worker.join();
@@ -32,13 +32,13 @@ class MdcTaskDecoratorTest {
 
     @Test
     void clearsMdcOnTheWorkerThreadAfterTheTaskFinishes() throws InterruptedException {
-        MDC.put("requestId", "abc-123");
+        MDC.put("traceId", "abc-123");
         AtomicReference<String> seenAfterRunOnWorkerThread = new AtomicReference<>();
 
         Runnable decorated = decorator.decorate(() -> {});
         Thread worker = new Thread(() -> {
             decorated.run();
-            seenAfterRunOnWorkerThread.set(MDC.get("requestId"));
+            seenAfterRunOnWorkerThread.set(MDC.get("traceId"));
         });
         worker.start();
         worker.join();
@@ -52,7 +52,7 @@ class MdcTaskDecoratorTest {
         AtomicReference<Boolean> ran = new AtomicReference<>(false);
 
         Runnable decorated = decorator.decorate(() -> {
-            seenOnWorkerThread.set(MDC.get("requestId"));
+            seenOnWorkerThread.set(MDC.get("traceId"));
             ran.set(true);
         });
         Thread worker = new Thread(decorated);

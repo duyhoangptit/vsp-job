@@ -17,15 +17,15 @@ WORKDIR /app
 # Tạo non-root user để tăng bảo mật
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 
-# Tạo thư mục logs
-RUN mkdir -p logs && chown -R appuser:appgroup logs
-
 # Copy jar từ stage build
 COPY --from=builder --chown=appuser:appgroup /app/target/*.jar app.jar
 
 USER appuser
 
 EXPOSE 8080
+
+# Log JSON ra stdout cho Alloy -> Loki (devops/standards/README.md), cộng vào profile đang chạy
+ENV SPRING_PROFILES_INCLUDE=container
 
 ENTRYPOINT ["java", \
   "-XX:+UseContainerSupport", \

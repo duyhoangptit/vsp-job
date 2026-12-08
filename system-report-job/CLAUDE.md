@@ -151,6 +151,14 @@ Ops screen: `GET /api/tasks/search` (`keyword`, `state`) and `GET /api/tasks/{id
   rolling update never abandons an old pod's live run; runs of a pod that vanished are caught by the
   periodic `app.history.abandon-after` sweep.
 
+## Logging and trace id
+
+`logback-spring.xml` follows `devops/standards` (text locally/tests; logstash JSON to stdout with profile
+`container`, which the Dockerfile adds; no log files). Messages are masked in both (`MaskingMessageConverter` /
+`MaskingJsonMembersCustomizer`). Every HTTP request gets a trace id (`TraceIdFilter`): response header `X-Trace-Id`,
+MDC `traceId`, one `http.access` line. Each Quartz fire puts its own `traceId` in MDC (stored as the history row's
+`requestId`); a trigger-now run reuses the trace id of the API request that triggered it (`JobDataKeys.TRACE_ID`).
+
 ## Quartz writes and transactions
 
 The job store is Spring's `LocalDataSourceJobStore` (a `JobStoreCMT`), so Quartz's `TRIGGER_ACCESS`

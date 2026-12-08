@@ -131,7 +131,7 @@ class QuartzJobListenerTest {
         ScheduledTask task = sample("listener-request-id");
         AtomicReference<String> requestIdSeenDuringExecution = new AtomicReference<>();
         doAnswer(invocation -> {
-                    requestIdSeenDuringExecution.set(MDC.get("requestId"));
+                    requestIdSeenDuringExecution.set(MDC.get("traceId"));
                     return null;
                 })
                 .when(executeScheduledJobUseCase)
@@ -150,13 +150,13 @@ class QuartzJobListenerTest {
         AtomicReference<String> requestIdA = new AtomicReference<>();
         AtomicReference<String> requestIdB = new AtomicReference<>();
         doAnswer(invocation -> {
-                    requestIdA.set(MDC.get("requestId"));
+                    requestIdA.set(MDC.get("traceId"));
                     return null;
                 })
                 .when(executeScheduledJobUseCase)
                 .execute(taskA.id());
         doAnswer(invocation -> {
-                    requestIdB.set(MDC.get("requestId"));
+                    requestIdB.set(MDC.get("traceId"));
                     return null;
                 })
                 .when(executeScheduledJobUseCase)
@@ -216,6 +216,36 @@ class QuartzJobListenerTest {
             assertThat(finished.resultSummary()).containsEntry("statusCode", 200);
             assertThat(finished.errorType()).isNull();
             assertThat(finished.requestId()).isEqualTo(running.requestId());
+        });
+    }
+
+    @Test
+    void manualRunReusesTheTraceIdOfTheTriggeringRequest() {
+        ScheduledTask task = sample("listener-inherit-trace");
+        when(executeScheduledJobUseCase.execute(task.id())).thenReturn(JobResult.succeeded(Map.of()));
+        adapter.scheduleTask(task);
+        await().atMost(Duration.ofSeconds(5))
+                .untilAsserted(() -> assertThat(onlyRecordOf(task).status()).isEqualTo(ExecutionStatus.SUCCEEDED));
+
+        String traceId = "0af7651916cd43dd8448eb211c80319c";
+        MDC.put("traceId", traceId);
+        try {
+            adapter.triggerNow(task.id(), UUID.randomUUID());
+        } finally {
+            MDC.remove("traceId");
+        }
+
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> {
+            PageResult<TaskExecutionRecord> result = historyRepositoryPort.search(task.name(), PageRequest.of(0, 10));
+            assertThat(result.content())
+                    .anySatisfy(r -> {
+                        assertThat(r.triggerSource()).isEqualTo(TriggerSource.MANUAL);
+                        assertThat(r.requestId()).isEqualTo(traceId);
+                    })
+                    .anySatisfy(r -> {
+                        assertThat(r.triggerSource()).isEqualTo(TriggerSource.SCHEDULED);
+                        assertThat(r.requestId()).matches("[0-9a-f]{32}").isNotEqualTo(traceId);
+                    });
         });
     }
 
