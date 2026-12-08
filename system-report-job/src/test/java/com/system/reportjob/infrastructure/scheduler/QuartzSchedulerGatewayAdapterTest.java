@@ -2,11 +2,16 @@ package com.system.reportjob.infrastructure.scheduler;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
+import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.verify;
 
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
@@ -315,6 +320,34 @@ class QuartzSchedulerGatewayAdapterTest {
 
         assertThat(inTransaction.get()).isTrue();
         assertThat(lockProbe.get()).isEqualTo("LOCKED");
+    }
+
+    // Mỗi lần sửa lịch gửi lại startAt đã lưu: nếu startAt đã qua, Quartz coi là misfire và CALENDAR_INTERVAL
+    // (SMART = FIRE_ONCE_NOW) chạy job ngay. Factory phải dời startAt tới mốc kế tiếp cùng giờ trong ngày.
+    @Test
+    void rescheduleCalendarIntervalWithPastStartAtDoesNotFireImmediately() throws Exception {
+        UUID id = UUID.randomUUID();
+        ZoneId zone = ZoneId.of("Asia/Ho_Chi_Minh");
+        LocalDateTime nextRun = LocalDateTime.now(zone).plusHours(1).truncatedTo(ChronoUnit.MINUTES);
+        LocalDateTime pastStartAt = nextRun.minusDays(4);
+        adapter.scheduleTask(cronTask(id, "cal", "0 0 8 * * ?"));
+
+        adapter.rescheduleTask(new ScheduledTask(
+                id,
+                "cal",
+                "test",
+                UUID.randomUUID(),
+                new TriggerDefinition.CalendarInterval(2, pastStartAt),
+                "Asia/Ho_Chi_Minh",
+                1,
+                null));
+
+        Trigger trigger = scheduler.getTrigger(QuartzIdentifiers.triggerKey(id));
+        Instant expected = nextRun.atZone(zone).toInstant();
+        assertThat(trigger.getNextFireTime().toInstant()).isEqualTo(expected);
+        assertThat(trigger.getNextFireTime().toInstant()).isAfterOrEqualTo(Instant.now());
+        verify(executeScheduledJobUseCase, after(3000).never()).execute(id);
+        assertThat(adapter.getFireTimes(id).next()).isEqualTo(expected);
     }
 
     @Test

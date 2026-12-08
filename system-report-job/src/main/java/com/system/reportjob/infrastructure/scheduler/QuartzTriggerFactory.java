@@ -2,7 +2,11 @@ package com.system.reportjob.infrastructure.scheduler;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.Date;
 import java.util.TimeZone;
 
@@ -49,6 +53,7 @@ public class QuartzTriggerFactory {
             TriggerBuilder<Trigger> builder, TriggerKey key, TriggerDefinition trigger, String timezoneId) {
         ZoneId zone = TaskTimezone.resolve(timezoneId);
         TimeZone timeZone = TimeZone.getTimeZone(zone);
+        trigger = rollPastStartAt(trigger, zone);
         builder = builder.withIdentity(key).startAt(Date.from(startInstant(trigger, zone)));
 
         Trigger built =
@@ -81,6 +86,48 @@ public class QuartzTriggerFactory {
                             .build();
                 };
         return built;
+    }
+
+    /**
+     * startAt đã qua bị dời tới mốc thẳng hàng đầu tiên >= now: Quartz tính lịch từ startTime (preview sẽ liệt kê
+     * mốc đã qua) và misfire SMART của CALENDAR_INTERVAL là FIRE_ONCE_NOW — mỗi lần dựng lại trigger với startAt cũ
+     * sẽ chạy job ngay. CALENDAR_INTERVAL bước theo nguyên số {@code intervalInDays} trong múi giờ task (giữ giờ
+     * trong ngày qua DST); SIMPLE bước theo nguyên số {@code intervalInSeconds} và trừ số lần lặp hữu hạn tương ứng.
+     *
+     * @throws ScheduleExhaustedException SIMPLE hữu hạn đã hết lần chạy
+     */
+    private TriggerDefinition rollPastStartAt(TriggerDefinition trigger, ZoneId zone) {
+        Instant now = clock.instant();
+        if (trigger instanceof TriggerDefinition.Simple s && isPast(s.startAt(), zone, now)) {
+            Instant start = s.startAt().atZone(zone).toInstant();
+            long intervalMillis = s.intervalInSeconds() * 1000L;
+            long elapsed = now.toEpochMilli() - start.toEpochMilli();
+            long skipped = (elapsed + intervalMillis - 1) / intervalMillis;
+            int repeatCount = s.repeatCount();
+            if (repeatCount >= 0) {
+                if (skipped > repeatCount) {
+                    throw new ScheduleExhaustedException();
+                }
+                repeatCount -= (int) skipped;
+            }
+            LocalDateTime rolled = LocalDateTime.ofInstant(start.plusMillis(skipped * intervalMillis), zone);
+            return new TriggerDefinition.Simple(s.intervalInSeconds(), repeatCount, rolled);
+        }
+        if (trigger instanceof TriggerDefinition.CalendarInterval ci && isPast(ci.startAt(), zone, now)) {
+            long days = ChronoUnit.DAYS.between(ci.startAt().toLocalDate(), LocalDate.ofInstant(now, zone));
+            long steps = Math.max(0, days / ci.intervalInDays());
+            ZonedDateTime candidate = ci.startAt().atZone(zone).plusDays(steps * ci.intervalInDays());
+            while (candidate.toInstant().isBefore(now)) {
+                steps++;
+                candidate = ci.startAt().atZone(zone).plusDays(steps * ci.intervalInDays());
+            }
+            return new TriggerDefinition.CalendarInterval(ci.intervalInDays(), candidate.toLocalDateTime());
+        }
+        return trigger;
+    }
+
+    private static boolean isPast(LocalDateTime startAt, ZoneId zone, Instant now) {
+        return startAt != null && startAt.atZone(zone).toInstant().isBefore(now);
     }
 
     private Instant startInstant(TriggerDefinition trigger, ZoneId zone) {

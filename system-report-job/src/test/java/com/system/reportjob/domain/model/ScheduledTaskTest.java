@@ -69,11 +69,11 @@ class ScheduledTaskTest {
                 null);
     }
 
+    // Spec §4.0 (điều chỉnh): không kiểm múi giờ trong constructor để task cũ lưu timezoneId sai vẫn đọc được;
+    // đường ghi (tạo/sửa/preview) mới từ chối.
     @Test
-    void rejectsUnknownTimezone() {
-        assertThatThrownBy(() -> task("GMT+7 Ha Noi"))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("timezoneId");
+    void unknownTimezoneStillConstructsSoLegacyRowsStayReadable() {
+        assertThat(task("GMT+7 Ha Noi").timezoneId()).isEqualTo("GMT+7 Ha Noi");
     }
 
     @Test

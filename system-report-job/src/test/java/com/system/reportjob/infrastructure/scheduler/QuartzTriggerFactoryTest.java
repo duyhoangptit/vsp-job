@@ -1,12 +1,12 @@
 package com.system.reportjob.infrastructure.scheduler;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Date;
 import java.util.TimeZone;
@@ -128,16 +128,75 @@ class QuartzTriggerFactoryTest {
                         Instant.parse("2026-12-12T01:00:00Z"));
     }
 
+    // startAt trong quá khứ: Quartz bắt đầu tính từ startTime (preview liệt kê ngày đã qua) và CALENDAR_INTERVAL
+    // misfire SMART = FIRE_ONCE_NOW (chạy ngay). Factory dời startAt tới mốc thẳng hàng đầu tiên >= now.
     @Test
     void calendarIntervalPastStartAtKeepsTimeOfDay() {
         Trigger t = factory.build(
                 taskWith(new CalendarInterval(2, LocalDateTime.of(2026, 12, 1, 8, 0)), "Asia/Ho_Chi_Minh"));
 
-        assertThat(t.getFireTimeAfter(Date.from(NOW))
-                        .toInstant()
-                        .atZone(ZoneId.of("Asia/Ho_Chi_Minh"))
-                        .toLocalTime())
-                .isEqualTo(LocalTime.of(8, 0));
+        // 01/12, 03/12, 05/12 (đã qua), 07/12 08:00 +07 = 07/12 01:00Z >= NOW (07/12 00:00Z)
+        assertThat(t.getStartTime().toInstant()).isEqualTo(Instant.parse("2026-12-07T01:00:00Z"));
+        assertThat(TriggerUtils.computeFireTimes((OperableTrigger) t, null, 2))
+                .extracting(Date::toInstant)
+                .containsExactly(Instant.parse("2026-12-07T01:00:00Z"), Instant.parse("2026-12-09T01:00:00Z"));
+    }
+
+    @Test
+    void calendarIntervalPastStartAtKeepsLocalTimeAcrossDst() {
+        // 01/03 08:00 New York (EST, -05), mỗi 7 ngày; NOW giả lập sau khi DST bắt đầu (08/03/2026)
+        QuartzTriggerFactory later =
+                new QuartzTriggerFactory(Clock.fixed(Instant.parse("2026-03-10T00:00:00Z"), ZoneOffset.UTC));
+
+        Trigger t =
+                later.build(taskWith(new CalendarInterval(7, LocalDateTime.of(2026, 3, 1, 8, 0)), "America/New_York"));
+
+        // 15/03 08:00 EDT (-04) = 12:00Z
+        assertThat(t.getStartTime().toInstant()).isEqualTo(Instant.parse("2026-03-15T12:00:00Z"));
+    }
+
+    @Test
+    void simplePastStartAtRollsToNextAlignedInstant() {
+        Trigger t = factory.build(taskWith(new Simple(600, -1, LocalDateTime.of(2026, 12, 6, 23, 45)), "UTC"));
+
+        // 23:45, 23:55 đã qua → 00:05
+        assertThat(t.getStartTime().toInstant()).isEqualTo(Instant.parse("2026-12-07T00:05:00Z"));
+        assertThat(((SimpleTrigger) t).getRepeatCount()).isEqualTo(SimpleTrigger.REPEAT_INDEFINITELY);
+        assertThat(TriggerUtils.computeFireTimes((OperableTrigger) t, null, 2))
+                .extracting(Date::toInstant)
+                .containsExactly(Instant.parse("2026-12-07T00:05:00Z"), Instant.parse("2026-12-07T00:15:00Z"));
+    }
+
+    @Test
+    void simplePastStartAtExactlyAlignedWithNowStartsNow() {
+        Trigger t = factory.build(taskWith(new Simple(600, 5, LocalDateTime.of(2026, 12, 6, 23, 40)), "UTC"));
+
+        assertThat(t.getStartTime().toInstant()).isEqualTo(NOW);
+        assertThat(((SimpleTrigger) t).getRepeatCount()).isEqualTo(3);
+    }
+
+    @Test
+    void simplePastStartAtReducesFiniteRepeatCountBySkippedIntervals() {
+        Trigger t = factory.build(taskWith(new Simple(600, 10, LocalDateTime.of(2026, 12, 6, 23, 45)), "UTC"));
+
+        assertThat(t.getStartTime().toInstant()).isEqualTo(Instant.parse("2026-12-07T00:05:00Z"));
+        assertThat(((SimpleTrigger) t).getRepeatCount()).isEqualTo(8);
+    }
+
+    @Test
+    void simplePastStartAtWithNoRunsLeftIsRejected() {
+        assertThatThrownBy(
+                        () -> factory.build(taskWith(new Simple(600, 1, LocalDateTime.of(2026, 12, 6, 23, 45)), "UTC")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Lịch không còn lần chạy nào");
+    }
+
+    @Test
+    void futureStartAtIsKept() {
+        Trigger t = factory.build(taskWith(new Simple(600, 3, LocalDateTime.of(2026, 12, 7, 9, 0)), "UTC"));
+
+        assertThat(t.getStartTime().toInstant()).isEqualTo(Instant.parse("2026-12-07T09:00:00Z"));
+        assertThat(((SimpleTrigger) t).getRepeatCount()).isEqualTo(3);
     }
 
     @Test

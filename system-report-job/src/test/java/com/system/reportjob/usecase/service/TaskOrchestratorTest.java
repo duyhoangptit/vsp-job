@@ -65,6 +65,8 @@ class TaskOrchestratorTest {
                 historyPort,
                 jobActionExecutorPort,
                 Clock.fixed(NOW, ZoneOffset.UTC));
+        // Lịch hợp lệ mặc định còn ít nhất một lần chạy.
+        when(schedulerGatewayPort.previewFireTimes(any(), any(), anyInt())).thenReturn(List.of(NOW));
     }
 
     private JobDefinition sampleJobDefinition(UUID id) {
@@ -170,6 +172,19 @@ class TaskOrchestratorTest {
                 .thenThrow(new IllegalArgumentException("bad quartz config"));
 
         assertThatThrownBy(() -> orchestrator.create(cmdWithStartNow())).isInstanceOf(IllegalArgumentException.class);
+
+        verifyNoInteractions(taskRepositoryPort);
+        verify(schedulerGatewayPort, never()).scheduleTask(any());
+    }
+
+    @Test
+    void createWithScheduleThatNeverFiresWritesNothing() {
+        when(schedulerGatewayPort.previewFireTimes(any(), any(), anyInt())).thenReturn(List.of());
+
+        assertThatThrownBy(() ->
+                        orchestrator.create(newDefCommand("UTC", new TriggerDefinition.Cron("0 0 8 1 1 ? 2020"), true)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Lịch không còn lần chạy nào");
 
         verifyNoInteractions(taskRepositoryPort);
         verify(schedulerGatewayPort, never()).scheduleTask(any());
@@ -680,6 +695,23 @@ class TaskOrchestratorTest {
     }
 
     @Test
+    void updateWithScheduleThatNeverFiresWritesNothing() {
+        UUID taskId = UUID.randomUUID();
+        stubExisting(taskId);
+        when(schedulerGatewayPort.previewFireTimes(any(), any(), anyInt())).thenReturn(List.of());
+
+        assertThatThrownBy(() -> orchestrator.update(
+                        taskId,
+                        new UpdateTaskCommand(
+                                "n", "g", new TriggerDefinition.Cron("0 0 8 1 1 ? 2020"), "UTC", 5, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Lịch không còn lần chạy nào");
+
+        verify(taskRepositoryPort, never()).save(any());
+        verify(schedulerGatewayPort, never()).rescheduleTask(any());
+    }
+
+    @Test
     void updateWithBadTimezoneWritesNothing() {
         UUID taskId = UUID.randomUUID();
         ScheduledTask existing = stubExisting(taskId);
@@ -744,6 +776,20 @@ class TaskOrchestratorTest {
         verify(schedulerGatewayPort, never()).rescheduleTask(any());
         verify(schedulerGatewayPort, never()).renameTask(any(), any());
         verify(taskRepositoryPort).save(argThat(t -> "UTC".equals(t.timezoneId())));
+    }
+
+    // Task cũ lưu timezoneId sai (trước khi có kiểm tra): sửa sang múi giờ hợp lệ phải dựng lại lịch, không ném lỗi.
+    @Test
+    void updateFromUnresolvableStoredTimezoneCountsAsChanged() {
+        UUID taskId = UUID.randomUUID();
+        ScheduledTask existing = stubExisting(existingWithTimezone(taskId, "Not/AZone"));
+
+        orchestrator.update(
+                taskId,
+                new UpdateTaskCommand(
+                        existing.name(), existing.group(), existing.trigger(), "UTC", 5, existing.description()));
+
+        verify(schedulerGatewayPort).rescheduleTask(argThat(t -> "UTC".equals(t.timezoneId())));
     }
 
     @Test

@@ -8,6 +8,8 @@ import java.time.LocalTime;
 import java.util.List;
 import java.util.UUID;
 
+import jakarta.persistence.EntityManager;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
@@ -53,6 +55,9 @@ class TaskRepositoryAdapterTest {
 
     @Autowired
     TaskRepositoryAdapter adapter;
+
+    @Autowired
+    EntityManager entityManager;
 
     @Autowired
     JobDefinitionJpaRepository jobDefinitionJpaRepository;
@@ -208,5 +213,22 @@ class TaskRepositoryAdapterTest {
 
         assertThat(adapter.pauseInfo(List.of(task.id()))).containsEntry(task.id(), new PauseInfo(actor, at));
         assertThat(adapter.findById(task.id()).orElseThrow().description()).isEqualTo("changed description");
+    }
+
+    // Hàng cũ có timezone_id sai (trước khi có kiểm tra) vẫn phải đọc và liệt kê được (spec §4.0 điều chỉnh).
+    @Test
+    void rowWithInvalidTimezoneIsStillReadableAndListed() {
+        ScheduledTask saved = adapter.save(sample(new TriggerDefinition.Cron("0 0 1 * * ?")));
+        entityManager.flush();
+        entityManager
+                .createNativeQuery("update tasks set timezone_id = 'Not/AZone' where id = :id")
+                .setParameter("id", saved.id())
+                .executeUpdate();
+        entityManager.clear();
+
+        assertThat(adapter.findById(saved.id()).orElseThrow().timezoneId()).isEqualTo("Not/AZone");
+        assertThat(adapter.search("daily", PageRequest.of(0, 10)).content())
+                .extracting(ScheduledTask::timezoneId)
+                .containsExactly("Not/AZone");
     }
 }

@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
 import java.util.TimeZone;
@@ -12,6 +13,7 @@ import java.util.TimeZone;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import com.system.reportjob.domain.model.TriggerDefinition.CalendarInterval;
 import com.system.reportjob.domain.model.TriggerDefinition.Cron;
 import com.system.reportjob.domain.model.TriggerDefinition.DailyTimeInterval;
 import com.system.reportjob.domain.model.TriggerDefinition.Simple;
@@ -61,6 +63,31 @@ class QuartzSchedulerGatewayAdapterPreviewTest {
                         Instant.parse("2026-12-07T01:30:00Z"),
                         Instant.parse("2026-12-07T02:00:00Z"),
                         Instant.parse("2026-12-08T01:00:00Z"));
+    }
+
+    @Test
+    void previewSimplePastStartAtStartsFromNextAlignedInstant() {
+        assertThat(gateway.previewFireTimes(new Simple(600, -1, LocalDateTime.of(2026, 12, 6, 23, 45)), "UTC", 2))
+                .containsExactly(Instant.parse("2026-12-07T00:05:00Z"), Instant.parse("2026-12-07T00:15:00Z"));
+    }
+
+    @Test
+    void previewCalendarIntervalPastStartAtStartsFromNextRunAtSameTimeOfDay() {
+        assertThat(gateway.previewFireTimes(
+                        new CalendarInterval(1, LocalDateTime.of(2026, 11, 20, 8, 0)), "Asia/Ho_Chi_Minh", 2))
+                .containsExactly(Instant.parse("2026-12-07T01:00:00Z"), Instant.parse("2026-12-08T01:00:00Z"));
+    }
+
+    @Test
+    void previewOfFiniteSimpleWithNoRunsLeftIsEmpty() {
+        assertThat(gateway.previewFireTimes(new Simple(600, 1, LocalDateTime.of(2026, 12, 6, 23, 45)), "UTC", 3))
+                .isEmpty();
+    }
+
+    @Test
+    void previewOfCronInPastYearIsEmpty() {
+        assertThat(gateway.previewFireTimes(new Cron("0 0 8 1 1 ? 2020"), "UTC", 3))
+                .isEmpty();
     }
 
     @Test

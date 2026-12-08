@@ -1,6 +1,7 @@
 package com.system.reportjob.usecase.service;
 
 import java.time.Clock;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -150,19 +151,28 @@ public class TaskOrchestrator implements TaskManagementUseCase {
 
     /**
      * So múi giờ theo nghĩa, không theo chuỗi: null, "" và "UTC" đều là UTC — form sửa gửi "UTC" cho task cũ lưu
-     * null không được coi là đổi lịch.
+     * null không được coi là đổi lịch. Giá trị cũ không phân giải được (task lưu trước khi có kiểm tra) tính là đổi.
      */
-    private static boolean sameZone(String a, String b) {
-        return TaskTimezone.resolve(a)
-                .normalized()
-                .equals(TaskTimezone.resolve(b).normalized());
+    private static boolean sameZone(String stored, String requested) {
+        ZoneId storedZone;
+        try {
+            storedZone = TaskTimezone.resolve(stored);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        return storedZone.normalized().equals(TaskTimezone.resolve(requested).normalized());
     }
 
     /** Kiểm tra lịch của task trước khi ghi bất cứ thứ gì (dùng chung cho tạo và sửa). */
     private void requireSchedulable(ScheduledTask task) {
         ScheduleRules.requireSupportedTimezone(task.trigger(), task.timezoneId());
-        // Bắt cấu hình Quartz không dựng được trigger (vd. cron sai) trước khi ghi.
-        schedulerGatewayPort.previewFireTimes(task.trigger(), task.timezoneId(), 1);
+        // Bắt cấu hình Quartz không dựng được trigger (vd. cron sai) trước khi ghi; lịch hợp lệ nhưng không bao giờ
+        // chạy (cron năm đã qua, SIMPLE hết lần lặp) bị Quartz từ chối khi lên lịch nên cũng chặn ở đây.
+        if (schedulerGatewayPort
+                .previewFireTimes(task.trigger(), task.timezoneId(), 1)
+                .isEmpty()) {
+            throw new IllegalArgumentException("Lịch không còn lần chạy nào");
+        }
     }
 
     @Override

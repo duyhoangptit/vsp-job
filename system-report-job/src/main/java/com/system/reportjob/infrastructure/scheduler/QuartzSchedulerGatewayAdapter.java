@@ -183,8 +183,12 @@ public class QuartzSchedulerGatewayAdapter implements SchedulerGatewayPort {
 
     @Override
     public List<Instant> previewFireTimes(TriggerDefinition trigger, String timezoneId, int count) {
-        OperableTrigger preview =
-                (OperableTrigger) triggerFactory.buildFor(TriggerKey.triggerKey("preview"), trigger, timezoneId);
+        OperableTrigger preview;
+        try {
+            preview = (OperableTrigger) triggerFactory.buildFor(TriggerKey.triggerKey("preview"), trigger, timezoneId);
+        } catch (ScheduleExhaustedException e) {
+            return List.of();
+        }
         return TriggerUtils.computeFireTimes(preview, null, count).stream()
                 .map(Date::toInstant)
                 .toList();
